@@ -1,167 +1,113 @@
 /**
- * Interactive tutorial — 6 gated steps [spec §8]:
- *   1. Move to marked point
- *   2. Land 3 punches
- *   3. Reverse 1 attack (scripted attacker telegraphing punches slowly)
- *   4. Leg-cannon a dummy
- *   5. Pick up knife + throw it
- *   6. Stealth-kill a sleeper
+ * Interactive tutorial — 6 gated steps [spec §8], guided panel [D10].
  *
- * Pure event-driven logic. The class owns a bottom-center hint DOM element.
- * Game.ts pushes per-step events and reads `{ done, hint }`.
+ * Progression lives in tutorialModel.ts (pure, node-testable); this class
+ * is presentation + sim-hook plumbing only:
+ *   - the tutorial panel (bottom-right): "Step N of 6" header, current
+ *     objective, six-row checklist with completion checkmarks, and the
+ *     always-visible key-cap Skip control (clickable only while the
+ *     pointer is unlocked; Esc keeps working under pointer lock via the
+ *     keydown binding below and game.ts's onKey → skipAll).
+ *   - a step-success confirmation: the completed row's checkmark plays
+ *     while the objective line reads "✓ Objective complete", and only when
+ *     the model's confirm beat ends does the next objective appear.
+ *
+ * Game.ts pushes per-step events and reads `{ done, hint }` from update().
+ * Public surface kept for game.ts: done, currentStepIndex, currentStepId,
+ * marker, requirements, update, show, hide, skipAll, dispose.
  *
  * No three/Rapier. No sim imports.
  */
 
-import type { TutorialStep } from '../types';
 import { injectUIStyles, el } from './dom';
+import { TutorialModel, TUTORIAL_STEPS, type TutorialEvent, type StepRequirements } from './tutorialModel';
 
-/** Events the game layer pushes per sim step. */
-export interface TutorialEvent {
-  type: 'punch' | 'reversal' | 'legCannon' | 'knifePicked' | 'knifeThrown' | 'stealthKill';
-}
+// Re-exported for game.ts's existing `import { Tutorial, type TutorialEvent }`.
+export type { TutorialEvent, StepRequirements } from './tutorialModel';
 
-/** What the tutorial needs the game layer to provide for a given step. */
-export interface StepRequirements {
-  /** If true, the game layer should spawn a dummy wolf. */
-  needsDummy: boolean;
-  /** If true, spawn a scripted punching attacker. */
-  needsAttacker: boolean;
-  /** If true, spawn a sleeper wolf. */
-  needsSleeper: boolean;
-  /** If true, spawn a knife pickup on the ground. */
-  needsKnife: boolean;
-}
+/** Callback fired when a step's success condition fires — batch 10 wires
+ *  the stepSuccess SFX patch here (this batch it stays a visual-only beat). */
+export type StepSuccessCallback = (stepIndex: number, stepId: string) => void;
 
-const STEPS: readonly TutorialStep[] = [
-  { id: 'movement', hint: 'Move to the marker (WASD to walk)' },
-  { id: 'punch', hint: 'Land 3 punches on the dummy (LMB to punch)' },
-  { id: 'reversal', hint: "Reverse the attacker's punch (tap Shift as it swings)" },
-  { id: 'legCannon', hint: 'Leg cannon the dummy (run + Space to jump-kick)' },
-  { id: 'knife', hint: 'Crouch by the knife to pick it up, then tap Shift again to throw' },
-  { id: 'stealth', hint: 'Sneak behind the sleeper and attack (crouch-walk, then LMB)' },
-];
-
-const STEP_REQUIREMENTS: readonly StepRequirements[] = [
-  { needsDummy: false, needsAttacker: false, needsSleeper: false, needsKnife: false },  // movement
-  { needsDummy: true,  needsAttacker: false, needsSleeper: false, needsKnife: false },  // punch
-  { needsDummy: false, needsAttacker: true,  needsSleeper: false, needsKnife: false },  // reversal
-  { needsDummy: true,  needsAttacker: false, needsSleeper: false, needsKnife: false },  // legCannon
-  { needsDummy: false, needsAttacker: false, needsSleeper: false, needsKnife: true  },  // knife
-  { needsDummy: false, needsAttacker: false, needsSleeper: true,  needsKnife: false },  // stealth
-];
-
-/** Marker position for the movement step (world XZ, Y derived by game.ts). */
-const MOVEMENT_MARKER = { x: 5, z: 0 };
-const REACH_THRESHOLD_M = 1.2;
-const PUNCH_GOAL = 3;
 const SKIP_KEY = 'Escape';
 
 export class Tutorial {
-  private stepIndex = 0;
-  private punchCount = 0;
-  private hintEl: HTMLDivElement | null = null;
+  /** Step-success hook [batch 10: sfx.stepSuccess]. Fired exactly once per
+   *  completed step, at the moment its checkmark confirmation starts. */
+  onStepSuccess: StepSuccessCallback | null = null;
+
+  private readonly model = new TutorialModel();
+  private panel: HTMLDivElement | null = null;
+  private headerEl: HTMLDivElement | null = null;
+  private objectiveEl: HTMLDivElement | null = null;
+  private rows: HTMLLIElement[] = [];
+  private skipButton: HTMLButtonElement | null = null;
   private skipHandler: ((e: KeyboardEvent) => void) | null = null;
-  private _done = false;
+  private skipClickHandler: (() => void) | null = null;
+  /** Panel sync gate — DOM is written only when phase:stepIndex changes. */
+  private lastSyncSig = '';
 
   constructor() {
     injectUIStyles();
-    this.hintEl = el('div', 'lg-hint lg-backdrop', STEPS[0].hint);
-    this.hintEl.style.pointerEvents = 'none';
-    document.getElementById('ui-root')?.appendChild(this.hintEl);
+    this.buildPanel();
 
-    // ESC skips all
+    // ESC skips all. game.ts's onKey handles the in-tutorial case; this
+    // window-level binding preserves the original fallback path (both are
+    // idempotent through the model's skip()).
     this.skipHandler = (e: KeyboardEvent) => {
-      if (e.code === SKIP_KEY) this._done = true;
+      if (e.code === SKIP_KEY) this.skipAll();
     };
     window.addEventListener('keydown', this.skipHandler);
   }
 
-  get done(): boolean { return this._done; }
-  get currentStepIndex(): number { return this.stepIndex; }
-  get currentStepId(): string { return STEPS[this.stepIndex]?.id ?? ''; }
+  get done(): boolean {
+    return this.model.done;
+  }
+  get currentStepIndex(): number {
+    return this.model.stepIndex;
+  }
+  get currentStepId(): string {
+    return this.model.currentStepId;
+  }
   get marker(): { x: number; z: number } | null {
-    return this.currentStepId === 'movement' ? MOVEMENT_MARKER : null;
+    return this.model.marker;
   }
   get requirements(): StepRequirements {
-    return STEP_REQUIREMENTS[this.stepIndex] ?? STEP_REQUIREMENTS[0];
+    return this.model.requirements;
   }
 
   /**
    * Advance one sim step. Returns `{ done, hint }` — `done` is true when
-   * all steps are completed or the player pressed ESC to skip.
+   * all steps are completed or the player skipped. `nowMs` is the game's
+   * sim-time accumulator (drives the confirmation beat; freezes on pause).
    */
   update(
     events: readonly TutorialEvent[],
     playerPos: { x: number; z: number },
-    playerWeapon: string | null,
+    nowMs: number,
   ): { done: boolean; hint: string } {
-    if (this._done) return { done: true, hint: '' };
-
-    const id = this.currentStepId;
-    let stepComplete = false;
-
-    switch (id) {
-      case 'movement': {
-        const dx = playerPos.x - MOVEMENT_MARKER.x;
-        const dz = playerPos.z - MOVEMENT_MARKER.z;
-        stepComplete = Math.hypot(dx, dz) < REACH_THRESHOLD_M;
-        break;
-      }
-      case 'punch':
-        for (const ev of events) {
-          if (ev.type === 'punch') this.punchCount++;
-        }
-        stepComplete = this.punchCount >= PUNCH_GOAL;
-        break;
-      case 'reversal':
-        stepComplete = events.some((ev) => ev.type === 'reversal');
-        break;
-      case 'legCannon':
-        stepComplete = events.some((ev) => ev.type === 'legCannon');
-        break;
-      case 'knife':
-        // Complete after the knife is thrown (which implies it was picked up)
-        stepComplete = events.some((ev) => ev.type === 'knifeThrown');
-        break;
-      case 'stealth':
-        stepComplete = events.some((ev) => ev.type === 'stealthKill');
-        break;
+    const result = this.model.update(events, playerPos, nowMs);
+    if (result.completedIndex >= 0 && this.onStepSuccess) {
+      this.onStepSuccess(result.completedIndex, TUTORIAL_STEPS[result.completedIndex]?.id ?? '');
     }
-
-    if (stepComplete) {
-      this.stepIndex++;
-      this.punchCount = 0;
-      if (this.stepIndex >= STEPS.length) {
-        this._done = true;
-        this.hide();
-        return { done: true, hint: '' };
-      }
-      // Show new hint
-      if (this.hintEl) this.hintEl.textContent = STEPS[this.stepIndex].hint;
-    }
-
-    return { done: false, hint: STEPS[this.stepIndex]?.hint ?? '' };
+    this.syncPanel();
+    return { done: result.done, hint: result.hint };
   }
 
   hide(): void {
-    if (this.hintEl) this.hintEl.classList.add('hidden');
+    this.panel?.classList.add('hidden');
   }
 
   show(): void {
-    this.stepIndex = 0;
-    this.punchCount = 0;
-    this._done = false;
-    if (this.hintEl) {
-      this.hintEl.textContent = STEPS[0].hint;
-      this.hintEl.classList.remove('hidden');
-    }
+    this.model.reset();
+    this.lastSyncSig = '';
+    this.panel?.classList.remove('hidden');
+    this.syncPanel();
   }
 
-  /** Skip all remaining tutorial steps (ESC binding). */
+  /** Skip all remaining tutorial steps (Esc binding / skip control). */
   skipAll(): void {
-    this._done = true;
-    this.hide();
+    if (this.model.skip()) this.hide();
   }
 
   dispose(): void {
@@ -169,6 +115,84 @@ export class Tutorial {
       window.removeEventListener('keydown', this.skipHandler);
       this.skipHandler = null;
     }
-    this.hintEl?.remove();
+    if (this.skipClickHandler && this.skipButton) {
+      this.skipButton.removeEventListener('click', this.skipClickHandler);
+      this.skipClickHandler = null;
+    }
+    this.panel?.remove();
+    this.panel = null;
+  }
+
+  // -------------------------------------------------------------------------
+  // Panel (presentation only — all state read from the model)
+  // -------------------------------------------------------------------------
+
+  private buildPanel(): void {
+    const root = el('div', 'lg-panel lg-tutorial');
+    root.dataset.ui = 'tutorial';
+
+    this.headerEl = el('div', 'lg-tutorial-header');
+    this.headerEl.dataset.ui = 'tutorial-step';
+
+    this.objectiveEl = el('div', 'lg-tutorial-objective');
+    this.objectiveEl.dataset.ui = 'tutorial-objective';
+
+    const list = el('ol', 'lg-tutorial-checklist');
+    list.dataset.ui = 'tutorial-checklist';
+    for (const step of TUTORIAL_STEPS) {
+      const row = el('li', 'lg-tutorial-step');
+      row.dataset.ui = `tutorial-step-row-${step.id}`;
+      row.appendChild(el('span', 'lg-tutorial-step-label', step.label));
+      row.appendChild(el('span', 'lg-tutorial-check', '✓'));
+      list.appendChild(row);
+      this.rows.push(row);
+    }
+
+    this.skipButton = el('button', 'lg-tutorial-skip');
+    this.skipButton.type = 'button';
+    this.skipButton.dataset.ui = 'tutorial-skip';
+    this.skipButton.appendChild(el('span', 'lg-key', 'Esc'));
+    this.skipButton.appendChild(document.createTextNode('Skip tutorial'));
+    this.skipClickHandler = () => {
+      // Clickable only while the pointer is unlocked; under pointer lock
+      // Esc (existing binding) is the skip path.
+      if (document.pointerLockElement !== null) return;
+      this.skipAll();
+    };
+    this.skipButton.addEventListener('click', this.skipClickHandler);
+
+    root.appendChild(this.headerEl);
+    root.appendChild(this.objectiveEl);
+    root.appendChild(list);
+    root.appendChild(this.skipButton);
+    root.classList.add('hidden');
+    document.getElementById('ui-root')?.appendChild(root);
+    this.panel = root;
+  }
+
+  /** Push model state into the panel — DOM writes only on a real
+   *  phase:stepIndex transition (never per sim step). */
+  private syncPanel(): void {
+    if (!this.panel || !this.headerEl || !this.objectiveEl) return;
+    const sig = `${this.model.phase}:${this.model.stepIndex}`;
+    if (sig === this.lastSyncSig) return;
+    this.lastSyncSig = sig;
+
+    this.headerEl.textContent = `Step ${this.model.stepNumber} of ${this.model.stepCount}`;
+
+    if (this.model.phase === 'confirming') {
+      // Success confirmation beat: checkmark row plays, next objective held.
+      this.objectiveEl.textContent = '✓ Objective complete';
+      this.objectiveEl.classList.add('lg-tutorial-objective--confirm');
+    } else {
+      this.objectiveEl.classList.remove('lg-tutorial-objective--confirm');
+      this.objectiveEl.textContent = this.model.currentObjective;
+    }
+
+    for (let i = 0; i < this.rows.length; i++) {
+      this.rows[i].classList.toggle('lg-tutorial-step--done', this.model.isStepComplete(i));
+      this.rows[i].classList.toggle('lg-tutorial-step--current', this.model.isStepCurrent(i));
+      this.rows[i].classList.toggle('lg-tutorial-step--confirm', this.model.isStepConfirming(i));
+    }
   }
 }

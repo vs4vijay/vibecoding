@@ -1,0 +1,480 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DRFT — brand directions, round 1</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&family=Schibsted+Grotesk:wght@400..900&family=Albert+Sans:wght@200..800&family=Overpass:ital,wght@0,400..900;1,400..900&family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,200..800&family=Rubik:wght@400..900&family=Zilla+Slab:wght@500;700&family=Silkscreen&family=Chivo:wght@400..800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --page: #E9E8E3;
+    --ink: #161616;
+    --ink-2: #4D4C47;
+    font-family: "Albert Sans", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html { scroll-behavior: smooth; }
+  body { background: var(--page); color: var(--ink); -webkit-font-smoothing: antialiased; }
+  ::selection { background: #161616; color: #E9E8E3; }
+  a { color: inherit; text-underline-offset: .2em; }
+  :focus-visible { outline: 2px solid currentColor; outline-offset: 3px; border-radius: 4px; }
+
+  /* ---------- Intro ---------- */
+  .intro { padding: clamp(40px, 7vw, 96px) clamp(20px, 5vw, 72px) 48px; max-width: 1440px; margin: 0 auto; }
+  .intro h1 { font: 800 clamp(2.4rem, 5.4vw, 4.6rem)/0.98 "Albert Sans", sans-serif; letter-spacing: -0.03em; text-wrap: balance; max-width: 16ch; }
+  .intro p { margin-top: 20px; font-size: 1.06rem; line-height: 1.55; color: var(--ink-2); max-width: 62ch; }
+  .lineup { margin-top: 48px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+  .lineup a { text-decoration: none; display: grid; grid-template-columns: 64px 1fr; gap: 16px; align-items: center; padding: 16px; border-radius: 14px; background: #F4F3EF; transition: transform .4s cubic-bezier(.16,1,.3,1), box-shadow .4s cubic-bezier(.16,1,.3,1); }
+  .lineup a:hover { transform: translateY(-3px); box-shadow: 0 10px 28px -12px rgba(0,0,0,.28); }
+  .lineup svg { width: 64px; height: 64px; border-radius: 18px; }
+  .lineup b { display: block; font-size: 1.05rem; font-weight: 750; letter-spacing: -0.01em; }
+  .lineup span { display: block; font-size: .88rem; color: var(--ink-2); margin-top: 2px; }
+
+  /* ---------- Direction sections ---------- */
+  .dir { background: var(--s-bg); color: var(--s-fg); padding: clamp(48px, 7vw, 104px) clamp(20px, 5vw, 72px); }
+  .dir ::selection { background: var(--s-fg); color: var(--s-bg); }
+  .dir-inner { max-width: 1440px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: clamp(32px, 5vw, 80px); align-items: start; }
+  .letter { font: 800 .95rem/1 var(--s-font); letter-spacing: .02em; opacity: .7; }
+  .dir h2 { font: var(--s-h2); letter-spacing: var(--s-track, -0.025em); margin-top: 14px; text-wrap: balance; }
+  .thesis { margin-top: 18px; font-size: 1.12rem; line-height: 1.5; max-width: 52ch; }
+  .facts { margin-top: 28px; display: grid; gap: 14px; max-width: 56ch; }
+  .facts div { display: grid; grid-template-columns: 7.5rem 1fr; gap: 12px; font-size: .95rem; line-height: 1.5; }
+  .facts dt { font-weight: 700; }
+  .facts dd { color: var(--s-muted); margin: 0; }
+
+  .markbox { margin-top: 40px; display: flex; gap: 28px; align-items: center; flex-wrap: wrap; }
+  .markbox .big { width: 132px; height: 132px; border-radius: 34px; box-shadow: 0 14px 34px -14px rgba(0,0,0,.45); flex: none; }
+  .wordmark { font: var(--s-wordmark); letter-spacing: var(--s-wm-track, -0.02em); line-height: 1; }
+
+  .palette { margin-top: 40px; display: grid; grid-template-columns: repeat(4, 1fr); border-radius: 14px; overflow: hidden; max-width: 560px; }
+  .chip { padding: 64px 12px 12px; font-size: .78rem; line-height: 1.35; }
+  .chip b { display: block; font-size: .86rem; }
+  .chip code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: .76rem; opacity: .85; }
+
+  .type { margin-top: 32px; max-width: 560px; border-top: 1px solid color-mix(in oklab, var(--s-fg) 22%, transparent); padding-top: 18px; }
+  .type .spec { font: var(--s-spec); line-height: 1.05; letter-spacing: -0.02em; }
+  .type small { display: block; margin-top: 8px; font-size: .86rem; color: var(--s-muted); }
+
+  /* ---------- Device stage ---------- */
+  .stage { display: grid; gap: 28px; }
+  .phones { display: flex; gap: clamp(16px, 2.4vw, 32px); justify-content: center; }
+  .phone { width: 292px; aspect-ratio: 292 / 612; border-radius: 42px; padding: 9px; background: #0B0B0C; box-shadow: 0 30px 60px -28px rgba(0,0,0,.6), 0 2px 6px rgba(0,0,0,.25); flex: none; }
+  .phone:nth-child(2) { margin-top: 48px; }
+  .screen { position: relative; height: 100%; border-radius: 34px; overflow: hidden; background: var(--a-bg); color: var(--a-fg); font-family: var(--s-font); display: flex; flex-direction: column; }
+  .status { display: flex; justify-content: space-between; align-items: center; padding: 14px 22px 0; font-size: 11.5px; font-weight: 600; }
+  .status i { width: 10px; height: 10px; border-radius: 50%; background: #0B0B0C; position: absolute; left: 50%; top: 13px; transform: translateX(-50%); }
+  .status .sys { display: flex; gap: 5px; align-items: center; }
+  .status svg { width: 13px; height: 13px; }
+
+  .home { flex: 1; display: flex; flex-direction: column; justify-content: center; padding: 0 20px 64px; }
+  .home .mk { width: 64px; height: 64px; border-radius: 18px; margin: 0 auto; }
+  .home .wm { text-align: center; margin-top: 14px; font: var(--s-wordmark); font-size: 30px; letter-spacing: var(--s-wm-track, -0.02em); }
+  .home .tag { text-align: center; margin-top: 6px; font-size: 13.5px; color: var(--a-muted); }
+  .url { margin-top: 28px; display: flex; gap: 10px; align-items: center; height: 46px; padding: 0 14px; border-radius: var(--a-radius, 23px); background: var(--a-bar); border: var(--a-bar-border, 0); color: var(--a-muted); font-size: 14px; }
+  .url svg { width: 17px; height: 17px; flex: none; }
+  .hint { margin-top: 14px; text-align: center; font-size: 11.5px; line-height: 1.5; color: var(--a-muted); padding: 0 10px; }
+
+  .toolbar { margin: 10px 12px 0; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; border-radius: var(--a-radius, 20px); background: var(--a-bar); border: var(--a-bar-border, 0); font-size: 13px; }
+  .toolbar svg { width: 16px; height: 16px; flex: none; color: var(--a-shield); }
+  .toolbar .host { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .toolbar .count { white-space: nowrap; font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 999px; background: var(--a-pill); color: var(--a-pill-fg); }
+  .page { flex: 1; padding: 22px 20px; font-family: Georgia, "Times New Roman", serif; color: var(--a-fg); }
+  .page .src { font-family: var(--s-font); font-size: 10.5px; font-weight: 700; letter-spacing: .04em; color: var(--a-muted); }
+  .page h3 { font-size: 21px; line-height: 1.15; margin-top: 8px; font-weight: 700; text-wrap: balance; }
+  .page p { font-size: 12.5px; line-height: 1.6; margin-top: 10px; color: var(--a-body); }
+  .fab { position: absolute; right: 18px; bottom: 76px; display: flex; align-items: center; gap: 8px; height: 50px; padding: 0 18px 0 15px; border-radius: var(--a-fab-radius, 25px); background: var(--a-accent); color: var(--a-on-accent); font-size: 14px; font-weight: 700; box-shadow: 0 8px 18px -6px rgba(0,0,0,.45); }
+  .fab svg { width: 19px; height: 19px; }
+  .toast { position: absolute; left: 14px; right: 14px; bottom: 16px; padding: 12px 14px; border-radius: 12px; background: var(--a-toast); color: var(--a-toast-fg); font-size: 12.5px; display: flex; justify-content: space-between; }
+  .toast b { font-weight: 700; }
+
+  /* launcher */
+  .launcher { border-radius: 18px; padding: 22px 26px; background: var(--wall); display: flex; align-items: flex-end; justify-content: center; gap: clamp(20px, 4vw, 44px); flex-wrap: wrap; }
+  .launcher figure { display: grid; justify-items: center; gap: 8px; margin: 0; }
+  .launcher figcaption { font: 500 11.5px/1.2 "Albert Sans", sans-serif; color: #F1F1EE; text-align: center; }
+  .launcher figcaption small { display: block; opacity: .62; margin-top: 2px; font-size: 10.5px; }
+  .ic { display: block; }
+  .ic.squircle { border-radius: 30%; }
+  .ic.circle { border-radius: 50%; }
+  .ic.mono { border-radius: 50%; }
+
+  .choose { padding: clamp(48px, 7vw, 96px) clamp(20px, 5vw, 72px); max-width: 1440px; margin: 0 auto; }
+  .choose h2 { font: 800 clamp(1.8rem, 3.4vw, 2.8rem)/1.05 "Albert Sans", sans-serif; letter-spacing: -0.025em; }
+  .choose ul { margin-top: 20px; padding-left: 1.1em; display: grid; gap: 10px; max-width: 70ch; line-height: 1.55; color: var(--ink-2); }
+  .choose li b { color: var(--ink); }
+
+  @media (max-width: 1100px) {
+    .dir-inner { grid-template-columns: 1fr; }
+    .lineup { grid-template-columns: repeat(2, 1fr); }
+  }
+  @media (max-width: 640px) {
+    .lineup { grid-template-columns: 1fr; }
+    .phones { flex-direction: column; align-items: center; }
+    .phone:nth-child(2) { margin-top: 0; }
+    .palette { grid-template-columns: repeat(2, 1fr); }
+    .facts div { grid-template-columns: 1fr; gap: 2px; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; scroll-behavior: auto !important; } }
+</style>
+</head>
+<body>
+
+<header class="intro">
+  <h1>Eight ways DRFT could look and feel.</h1>
+  <p>Every direction stays clear of Mozilla marks: no fox, no flame, no purple-to-orange Focus gradient. Each one ships a logo mark, a palette with jobs for each colour, a typeface, launcher icons, and the two screens people see most: the start screen and a page being browsed, with Erase within reach. Page text and tracker counts are sample content.</p>
+  <nav class="lineup" id="lineup" aria-label="Directions"></nav>
+</header>
+
+<main id="dirs"></main>
+
+<section class="choose">
+  <h2>How to pick</h2>
+  <ul>
+    <li><b>Pick one letter</b> (A–H) and I'll build it into a full identity: adaptive icon layers, splash, toolbar and erase states, light and dark themes, and the Phase 9 branding patch assets.</li>
+    <li><b>Or mix parts:</b> for example "mark from C, colours from B". The marks, palettes, and typefaces are separate pieces you can swap.</li>
+    <li><b>Check the name before you commit</b>: search Play Store listings and trademark records for "DRFT" in the browser/software class.</li>
+  </ul>
+</section>
+
+<script>
+const ICON = {
+  search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
+  shield: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>',
+  erase: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/></svg>',
+  wifi: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 20 0.5 8.5a16 16 0 0 1 23 0z"/></svg>',
+  batt: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="2" width="12" height="20" rx="2.5"/></svg>',
+};
+
+/* Marks: 100×100, full-bleed tile, so they survive circle/squircle masks. `mono` = Android themed-icon silhouette. */
+const D = [
+  {
+    id: 'a', letter: 'A', name: 'Redact',
+    line: 'The black bar, made into a brand.',
+    thesis: 'A redacted document is something everyone already reads as "this was hidden on purpose." The D is cut by a redaction gap with a cobalt bar slid across it. That is what DRFT does to your session.',
+    facts: [
+      ['Feels like', 'Declassified files, stamped paper, Swiss posters. Confident, a little defiant.'],
+      ['Theme', 'Light first. Bond-paper ground, hard black, one cobalt.'],
+      ['Strength', 'The most recognisable at 24px. The bar works as a motif everywhere: loaders, erase animation, toasts.'],
+      ['Risk', 'Can read as stern or "government". Needs warmth in the copy.'],
+    ],
+    font: '"Archivo", sans-serif', fontName: 'Archivo (Expanded Black, Regular)',
+    h2: '900 clamp(2.6rem, 5vw, 4.4rem)/0.95 "Archivo", sans-serif',
+    h2style: 'font-stretch:125%',
+    wordmark: '900 64px/1 "Archivo", sans-serif', wmStretch: '125%', wmTrack: '-0.01em',
+    spec: '900 2.6rem "Archivo", sans-serif',
+    s: { bg: '#F2F2EE', fg: '#111111', muted: '#55544E' },
+    palette: [
+      ['Redaction', '#111111', '#F2F2EE', 'Mark, type, toolbar'],
+      ['Bond paper', '#F2F2EE', '#111111', 'App ground'],
+      ['Stamp cobalt', '#1F3BFF', '#FFFFFF', 'Erase, focus, links'],
+      ['Carbon', '#55544E', '#F2F2EE', 'Secondary text'],
+    ],
+    app: { bg:'#F2F2EE', fg:'#111111', muted:'#55544E', body:'#2E2E2A', bar:'#FFFFFF', barBorder:'2px solid #111111', radius:'6px', fabRadius:'6px', accent:'#1F3BFF', onAccent:'#FFFFFF', shield:'#1F3BFF', pill:'#111111', pillFg:'#F2F2EE', toast:'#111111', toastFg:'#F2F2EE' },
+    tag: 'Browse. Redact. Repeat.',
+    wall: '#2A2B2F',
+    mark: (bg='#111111') => `<svg viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" fill="${bg}"/><path d="M28 22h22a28 28 0 0 1 0 56H28z" fill="#F2F2EE"/><rect x="16" y="43" width="72" height="14" fill="${bg}"/><rect x="38" y="45.5" width="48" height="9" fill="#1F3BFF"/></svg>`,
+    mono: (fg, bg) => `<svg viewBox="0 0 100 100"><rect width="100" height="100" fill="${bg}"/><path d="M32 26h18a24 24 0 0 1 0 48H32z" fill="${fg}"/><rect x="22" y="44" width="62" height="12" fill="${bg}"/><rect x="40" y="46.5" width="42" height="7" fill="${fg}"/></svg>`,
+  },
+  {
+    id: 'b', letter: 'B', name: 'Undertow',
+    line: 'Drift as the sea does it: quietly, and it takes everything.',
+    thesis: 'A marker buoy half under a swell. The tide goes out and your history goes with it. Deep trench water for the ground and one buoy yellow for the button that matters.',
+    facts: [
+      ['Feels like', 'Nautical charts, night sailing, sea glass. Calm and a little mysterious.'],
+      ['Theme', 'Dark first. Comfortable for late-night, one-handed browsing.'],
+      ['Strength', 'Warm and memorable. The yellow Erase is impossible to miss on dark water.'],
+      ['Risk', 'Teal-on-dark is common in VPN/security apps. The buoy shape is what has to set it apart.'],
+    ],
+    font: '"Schibsted Grotesk", sans-serif', fontName: 'Schibsted Grotesk (Black, Medium)',
+    h2: '900 clamp(2.6rem, 5vw, 4.4rem)/0.95 "Schibsted Grotesk", sans-serif',
+    wordmark: '900 66px/1 "Schibsted Grotesk", sans-serif', wmTrack: '-0.035em', lower: true,
+    spec: '800 2.6rem "Schibsted Grotesk", sans-serif',
+    s: { bg: '#062A30', fg: '#E6F6F1', muted: '#9CC7BE' },
+    palette: [
+      ['Trench', '#062A30', '#E6F6F1', 'Ground, icon tile'],
+      ['Kelp', '#0E5C59', '#E6F6F1', 'Bars, surfaces'],
+      ['Seafoam', '#9FE3D0', '#062A30', 'Shield, waves, text'],
+      ['Buoy', '#FFC93C', '#062A30', 'Erase — only here'],
+    ],
+    app: { bg:'#062A30', fg:'#E6F6F1', muted:'#9CC7BE', body:'#C5E2DA', bar:'#0E3F44', barBorder:'0', radius:'23px', fabRadius:'25px', accent:'#FFC93C', onAccent:'#062A30', shield:'#9FE3D0', pill:'#9FE3D0', pillFg:'#062A30', toast:'#E6F6F1', toastFg:'#062A30' },
+    tag: 'Let the tide take it.',
+    wall: '#1B2326',
+    mark: () => `<svg viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" fill="#062A30"/><circle cx="50" cy="46" r="19" fill="none" stroke="#FFC93C" stroke-width="10"/><path d="M0 56c10 0 15-6 25-6s15 6 25 6 15-6 25-6 15 6 25 6v44H0z" fill="#062A30"/><path d="M0 56c10 0 15-6 25-6s15 6 25 6 15-6 25-6 15 6 25 6" fill="none" stroke="#9FE3D0" stroke-width="5"/><path d="M14 72c8 0 12-4 18-4s10 4 18 4 12-4 18-4 10 4 18 4" fill="none" stroke="#9FE3D0" stroke-opacity=".45" stroke-width="4" stroke-linecap="round"/></svg>`,
+    mono: (fg, bg) => `<svg viewBox="0 0 100 100"><rect width="100" height="100" fill="${bg}"/><circle cx="50" cy="46" r="16" fill="none" stroke="${fg}" stroke-width="9"/><path d="M0 56c10 0 15-6 25-6s15 6 25 6 15-6 25-6 15 6 25 6v44H0z" fill="${bg}"/><path d="M8 58c9 0 13-5 21-5s13 5 21 5 13-5 21-5 13 5 21 5" fill="none" stroke="${fg}" stroke-width="5" stroke-linecap="round"/></svg>`,
+  },
+  {
+    id: 'c', letter: 'C', name: 'Clean Slate',
+    line: 'Fresh snow over footprints.',
+    thesis: 'The D starts out solid, and its curve breaks into particles that blow away. It is the erase animation as a logo: every session melts into clear air. Glacier light, polar navy, and a hot pink-red reserved for the one destructive action.',
+    facts: [
+      ['Feels like', 'Morning after snowfall, weather apps, medical-clean. Gentle and trustworthy.'],
+      ['Theme', 'Light first, very airy. Works well for broad, non-technical audiences.'],
+      ['Strength', 'The friendliest of the four. The mark animates naturally: particles drift off when you tap Erase.'],
+      ['Risk', 'Dots get fine at tiny sizes. The themed icon uses a simplified version.'],
+    ],
+    font: '"Albert Sans", sans-serif', fontName: 'Albert Sans (Light, SemiBold)',
+    h2: '300 clamp(2.6rem, 5vw, 4.4rem)/0.98 "Albert Sans", sans-serif',
+    wordmark: '300 70px/1 "Albert Sans", sans-serif', wmTrack: '0.04em', lower: true,
+    spec: '300 2.6rem "Albert Sans", sans-serif',
+    s: { bg: '#F5F8FB', fg: '#0E1B3D', muted: '#4A5878' },
+    palette: [
+      ['Powder', '#F5F8FB', '#0E1B3D', 'App ground'],
+      ['Glacier', '#CFE0F0', '#0E1B3D', 'Bars, outlines'],
+      ['Polar navy', '#0E1B3D', '#F5F8FB', 'Mark, type'],
+      ['Thaw', '#F2385A', '#FFFFFF', 'Erase — only here'],
+    ],
+    app: { bg:'#F5F8FB', fg:'#0E1B3D', muted:'#4A5878', body:'#33405F', bar:'#FFFFFF', barBorder:'1.5px solid #CFE0F0', radius:'23px', fabRadius:'25px', accent:'#F2385A', onAccent:'#FFFFFF', shield:'#2F6FD6', pill:'#E3EDF8', pillFg:'#0E1B3D', toast:'#0E1B3D', toastFg:'#F5F8FB' },
+    tag: 'Every session starts clean.',
+    wall: '#3A4A5E',
+    mark: () => {
+      const dots = [[40,24,5.4],[53,27.5,5.2],[62.5,37,4.8],[66,50,4.3],[62.5,63,3.7],[53,72.5,3.2],[40,76,2.8]]
+        .map(([x,y,r]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="#0E1B3D"/>`).join('');
+      const drift = [[75,42,2.6,.7],[81,57,2,.5],[87,37,1.5,.35],[84,69,1.3,.28]]
+        .map(([x,y,r,o]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="#2F6FD6" fill-opacity="${o}"/>`).join('');
+      return `<svg viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" fill="#FFFFFF"/><rect x="27" y="21" width="11" height="58" rx="2" fill="#0E1B3D"/>${dots}${drift}</svg>`;
+    },
+    mono: (fg, bg) => {
+      const dots = [[40,26,6],[56,32,5.4],[64,48,4.8],[58,64,4],[44,73,3.4],[76,42,2.6],[80,58,2]]
+        .map(([x,y,r]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${fg}"/>`).join('');
+      return `<svg viewBox="0 0 100 100"><rect width="100" height="100" fill="${bg}"/><rect x="28" y="22" width="11" height="56" rx="2" fill="${fg}"/>${dots}</svg>`;
+    },
+  },
+  {
+    id: 'd', letter: 'D', name: 'Ghost Lane',
+    line: 'DRFT, read the way a driver reads it.',
+    thesis: 'Highway signage: sign green, reflective white, amber lane paint. The mark is a lane change. You swerve off the tracked road and leave no tyre marks. It is direct, fast, and quite different from every other privacy app.',
+    facts: [
+      ['Feels like', 'Wayfinding signs, night drives, motorsport livery. Energetic and practical.'],
+      ['Theme', 'Dark asphalt app with a sign-green toolbar. Amber is the Erase colour.'],
+      ['Strength', 'The boldest and most "ownable". Green is unclaimed among browser brands, and the name gets a second meaning.'],
+      ['Risk', 'A car-culture reading may not suit everyone. The palette is loud, so it needs discipline in the UI.'],
+    ],
+    font: '"Overpass", sans-serif', fontName: 'Overpass (Black Italic, SemiBold), descended from Highway Gothic',
+    h2: 'italic 900 clamp(2.6rem, 5vw, 4.4rem)/0.95 "Overpass", sans-serif',
+    wordmark: 'italic 900 70px/1 "Overpass", sans-serif', wmTrack: '-0.01em',
+    spec: 'italic 900 2.6rem "Overpass", sans-serif',
+    s: { bg: '#00704A', fg: '#FFFFFF', muted: '#CFEADD' },
+    palette: [
+      ['Sign green', '#00704A', '#FFFFFF', 'Brand field, toolbar'],
+      ['Reflective', '#FFFFFF', '#00704A', 'Mark, type on green'],
+      ['Lane amber', '#FFB000', '#16191B', 'Erase — only here'],
+      ['Asphalt', '#16191B', '#F1F3EE', 'App ground'],
+    ],
+    app: { bg:'#16191B', fg:'#F1F3EE', muted:'#A3ABA6', body:'#C9CFCB', bar:'#00704A', barBorder:'0', radius:'10px', fabRadius:'12px', accent:'#FFB000', onAccent:'#16191B', shield:'#FFFFFF', pill:'#FFFFFF', pillFg:'#00704A', toast:'#F1F3EE', toastFg:'#16191B' },
+    tag: 'Leave no tracks.',
+    wall: '#24282B',
+    mark: () => `<svg viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" fill="#00704A"/><rect x="9" y="9" width="82" height="82" rx="16" fill="none" stroke="#FFFFFF" stroke-width="3.5"/><path d="M32 24v10M32 45v10M32 66v10" stroke="#FFB000" stroke-width="6" stroke-linecap="round"/><path d="M50 82V66c0-12 18-14 18-28v-2" fill="none" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round"/><path d="M68 17 81 37H55z" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="3" stroke-linejoin="round"/></svg>`,
+    mono: (fg, bg) => `<svg viewBox="0 0 100 100"><rect width="100" height="100" fill="${bg}"/><path d="M33 26v8M33 46v8M33 66v8" stroke="${fg}" stroke-width="6" stroke-linecap="round"/><path d="M50 80V66c0-12 17-14 17-27v-2" fill="none" stroke="${fg}" stroke-width="10" stroke-linecap="round"/><path d="M67 19 79 38H55z" fill="${fg}" stroke="${fg}" stroke-width="3" stroke-linejoin="round"/></svg>`,
+  },
+  {
+    id: 'e', letter: 'E', name: 'Darkroom',
+    line: 'Develop the page, then let the image fade.',
+    thesis: 'A photographic darkroom under safelight. The D sits in a film frame and fades from left to right, like an exposure that never gets fixed. Nothing you browse is ever printed. The whole surface is drenched in safelight red.',
+    facts: [
+      ['Feels like', 'Analogue photography, film strips, red-lit rooms. Moody and crafted.'],
+      ['Theme', 'Dark, red-tinted. Easy on the eyes at night, and very distinctive.'],
+      ['Strength', 'No browser owns red. Photographers and film lovers will recognise it instantly.'],
+      ['Risk', 'Red usually signals "error". The UI has to keep red for the brand and use paper-white for alerts.'],
+    ],
+    font: '"Bricolage Grotesque", sans-serif', fontName: 'Bricolage Grotesque (Condensed ExtraBold, Regular)',
+    h2: '800 clamp(2.6rem, 5vw, 4.4rem)/0.95 "Bricolage Grotesque", sans-serif',
+    h2style: 'font-stretch:75%',
+    wordmark: '800 72px/1 "Bricolage Grotesque", sans-serif', wmStretch: '75%', wmTrack: '-0.02em',
+    spec: '800 2.6rem "Bricolage Grotesque", sans-serif',
+    s: { bg: '#8E1424', fg: '#FBEDE7', muted: '#F0C6C0' },
+    palette: [
+      ['Safelight', '#8E1424', '#FBEDE7', 'Brand field'],
+      ['Fixer', '#1A0A0B', '#FBEDE7', 'App ground, tile'],
+      ['Exposure', '#E5384F', '#1A0A0B', 'Mark, shield, Erase'],
+      ['Print paper', '#F3E9E2', '#1A0A0B', 'Type, toasts'],
+    ],
+    app: { bg:'#1A0A0B', fg:'#F3E9E2', muted:'#C9A9A6', body:'#E2CFCA', bar:'#2E1315', barBorder:'0', radius:'8px', fabRadius:'8px', accent:'#E5384F', onAccent:'#1A0A0B', shield:'#F28B95', pill:'#F3E9E2', pillFg:'#1A0A0B', toast:'#F3E9E2', toastFg:'#1A0A0B' },
+    tag: 'Developed. Never fixed.',
+    wall: '#2A2224',
+    mark: () => `<svg viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="dev" x1="0" x2="1"><stop offset=".25" stop-color="#E5384F"/><stop offset="1" stop-color="#E5384F" stop-opacity=".18"/></linearGradient></defs><rect width="100" height="100" fill="#1A0A0B"/>${[14,31,48,65,82].map(x=>`<rect x="${x-4}" y="12" width="8" height="7" rx="1.5" fill="#F3E9E2" fill-opacity=".8"/><rect x="${x-4}" y="81" width="8" height="7" rx="1.5" fill="#F3E9E2" fill-opacity=".8"/>`).join('')}<path d="M30 28h18a22 22 0 0 1 0 44H30z" fill="url(#dev)"/></svg>`,
+    mono: (fg, bg) => `<svg viewBox="0 0 100 100"><rect width="100" height="100" fill="${bg}"/>${[24,41,58,75].map(x=>`<rect x="${x-4}" y="16" width="8" height="6" rx="1.5" fill="${fg}"/><rect x="${x-4}" y="78" width="8" height="6" rx="1.5" fill="${fg}"/>`).join('')}<path d="M32 30h16a20 20 0 0 1 0 40H32z" fill="${fg}"/></svg>`,
+  },
+  {
+    id: 'f', letter: 'F', name: 'Paper Boat',
+    line: 'Fold it, float it, let it go.',
+    thesis: 'A paper boat drifting away, printed like a two-colour risograph zine: fluoro pink and riso blue overlap and mix where the sails cross. It is playful and human, and it makes privacy feel like a small, everyday freedom rather than a security posture.',
+    facts: [
+      ['Feels like', 'Zines, indie print shops, stickers. Joyful and approachable.'],
+      ['Theme', 'Light, newsprint ground. Inks overlap (multiply) wherever shapes meet.'],
+      ['Strength', 'The warmest and most shareable. Overprint gives endless illustration and sticker variations.'],
+      ['Risk', 'Feels less "serious security". Fluoro pink needs dark text on it for contrast.'],
+    ],
+    font: '"Rubik", sans-serif', fontName: 'Rubik (Black, Medium)',
+    h2: '900 clamp(2.6rem, 5vw, 4.4rem)/0.95 "Rubik", sans-serif',
+    wordmark: '900 68px/1 "Rubik", sans-serif', wmTrack: '-0.02em', lower: true,
+    spec: '900 2.6rem "Rubik", sans-serif',
+    s: { bg: '#F4EFE4', fg: '#123B6B', muted: '#3D5A80' },
+    palette: [
+      ['Newsprint', '#F4EFE4', '#123B6B', 'App ground'],
+      ['Riso blue', '#0078BF', '#FFFFFF', 'Mark, bars, links'],
+      ['Fluoro pink', '#FF48B0', '#1B1B2E', 'Erase, highlights'],
+      ['Deep ink', '#123B6B', '#F4EFE4', 'Type'],
+    ],
+    app: { bg:'#F4EFE4', fg:'#123B6B', muted:'#3D5A80', body:'#22406A', bar:'#FFFFFF', barBorder:'2px solid #0078BF', radius:'23px', fabRadius:'25px', accent:'#FF48B0', onAccent:'#1B1B2E', shield:'#0078BF', pill:'#FF48B0', pillFg:'#1B1B2E', toast:'#123B6B', toastFg:'#F4EFE4' },
+    tag: 'Fold it, float it, let it go.',
+    wall: '#3B4250',
+    mark: () => `<svg viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" fill="#F4EFE4"/><g style="mix-blend-mode:multiply"><path d="M50 20v38H24z" fill="#FF48B0"/><path d="M46 30 76 58H46z" fill="#0078BF" fill-opacity=".9"/><path d="M14 56h72L72 74H28z" fill="#0078BF"/><path d="M22 82c6 0 9-3 14-3s8 3 14 3 9-3 14-3 8 3 14 3" fill="none" stroke="#FF48B0" stroke-width="4" stroke-linecap="round"/></g></svg>`,
+    mono: (fg, bg) => `<svg viewBox="0 0 100 100"><rect width="100" height="100" fill="${bg}"/><path d="M48 22v32H26z" fill="${fg}"/><path d="M53 32 74 54H53z" fill="${fg}"/><path d="M18 58h64L70 74H30z" fill="${fg}"/></svg>`,
+  },
+  {
+    id: 'g', letter: 'G', name: 'Trailhead',
+    line: 'Go off the map. The map forgets you.',
+    thesis: 'Topographic contour lines nest into a D, with a "you are here" dot at the centre that only lasts for this session. Moss, lichen, and bone come from trail signs and field guides. It suggests going off-grid rather than hiding.',
+    facts: [
+      ['Feels like', 'National-park signage, Ordnance Survey maps, field notebooks. Grounded and outdoorsy.'],
+      ['Theme', 'Dark moss. Lichen green is the one bright colour, used for Erase.'],
+      ['Strength', 'Calm, adult, and unusual in tech. The contour motif works well for splash screens and onboarding.'],
+      ['Risk', 'Earthy palettes can look muted on cheap screens. Lichen must stay saturated.'],
+    ],
+    font: '"Zilla Slab", serif', fontName: 'Zilla Slab (Bold, Medium), a slab like park signage',
+    h2: '700 clamp(2.6rem, 5vw, 4.4rem)/0.95 "Zilla Slab", serif',
+    wordmark: '700 74px/1 "Zilla Slab", serif', wmTrack: '0.01em',
+    spec: '700 2.6rem "Zilla Slab", serif',
+    s: { bg: '#2F3A22', fg: '#EDE6D3', muted: '#C6CBA8' },
+    palette: [
+      ['Moss', '#2F3A22', '#EDE6D3', 'Brand field, tile'],
+      ['Understory', '#232B19', '#EDE6D3', 'App ground'],
+      ['Lichen', '#C9D86A', '#232B19', 'Contours, Erase'],
+      ['Bone', '#EDE6D3', '#232B19', 'Type, toasts'],
+    ],
+    app: { bg:'#232B19', fg:'#EDE6D3', muted:'#B9BF9C', body:'#D9D4C0', bar:'#36432A', barBorder:'0', radius:'12px', fabRadius:'14px', accent:'#C9D86A', onAccent:'#232B19', shield:'#C9D86A', pill:'#C9D86A', pillFg:'#232B19', toast:'#EDE6D3', toastFg:'#232B19' },
+    tag: 'Go off the map.',
+    wall: '#262A22',
+    mark: () => `<svg viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" fill="#2F3A22"/><g fill="none" stroke="#C9D86A" stroke-width="4"><path d="M24 18h24a32 32 0 0 1 0 64H24z" stroke-opacity=".45"/><path d="M31 27h17a23 23 0 0 1 0 46H31z" stroke-opacity=".7"/><path d="M38 36h10a14 14 0 0 1 0 28H38z"/></g><circle cx="47" cy="50" r="4.5" fill="#EDE6D3"/></svg>`,
+    mono: (fg, bg) => `<svg viewBox="0 0 100 100"><rect width="100" height="100" fill="${bg}"/><g fill="none" stroke="${fg}" stroke-width="5"><path d="M28 24h20a26 26 0 0 1 0 52H28z"/><path d="M38 36h10a14 14 0 0 1 0 28H38z"/></g><circle cx="46" cy="50" r="4" fill="${fg}"/></svg>`,
+  },
+  {
+    id: 'h', letter: 'H', name: 'Burner',
+    line: 'A browser you could throw away.',
+    thesis: 'A burner phone\'s LCD screen. The D is lit pixel by pixel on grey-green glass, with a block cursor waiting next to it. Pixels are honest here because the subject really is a screen. DRFT is the disposable phone of browsers: use it, wipe it, walk away.',
+    facts: [
+      ['Feels like', 'Nokia-era LCDs, pagers, calculators. Nostalgic, clever, a bit rebellious.'],
+      ['Theme', 'Light LCD green with square corners everywhere. The night theme switches to a blue backlight.'],
+      ['Strength', 'Instantly memorable and fun to animate: pixels switch off one by one when you erase.'],
+      ['Risk', 'The pixel font is for the wordmark only. Body text must stay a real UI face for readability.'],
+    ],
+    font: '"Chivo", sans-serif', fontName: 'Silkscreen (wordmark) + Chivo (UI)',
+    h2: '400 clamp(2.4rem, 4.6vw, 4rem)/1 "Silkscreen", monospace',
+    wordmark: '400 64px/1 "Silkscreen", monospace', wmTrack: '0',
+    spec: '400 2.4rem "Silkscreen", monospace',
+    s: { bg: '#A7B48A', fg: '#1E2618', muted: '#36412B' },
+    palette: [
+      ['LCD', '#A7B48A', '#1E2618', 'Ground, tile'],
+      ['Pixel', '#1E2618', '#A7B48A', 'Mark, type, Erase'],
+      ['Unlit', '#95A27A', '#1E2618', 'Bars, ghost pixels'],
+      ['Backlight', '#39B6E8', '#0E1A20', 'Night theme, focus'],
+    ],
+    app: { bg:'#A7B48A', fg:'#1E2618', muted:'#36412B', body:'#26301F', bar:'#B5C198', barBorder:'2px solid #1E2618', radius:'0', fabRadius:'0', accent:'#1E2618', onAccent:'#A7B48A', shield:'#1E2618', pill:'#1E2618', pillFg:'#A7B48A', toast:'#1E2618', toastFg:'#A7B48A' },
+    tag: 'Use it. Wipe it. Walk away.',
+    wall: '#2B2F2A',
+    mark: () => {
+      const bmp = ['11110','10001','10001','10001','10001','10001','11110'];
+      let px = '';
+      bmp.forEach((row, y) => [...row].forEach((b, x) => {
+        px += `<rect x="${24 + x*9}" y="${18 + y*9}" width="8" height="8" fill="#1E2618" fill-opacity="${b === '1' ? 1 : .07}"/>`;
+      }));
+      return `<svg viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" fill="#A7B48A"/>${px}<rect x="72" y="72" width="8" height="8" fill="#1E2618"/></svg>`;
+    },
+    mono: (fg, bg) => {
+      const bmp = ['11110','10001','10001','10001','10001','10001','11110'];
+      let px = '';
+      bmp.forEach((row, y) => [...row].forEach((b, x) => { if (b === '1') px += `<rect x="${26 + x*8}" y="${22 + y*8}" width="7" height="7" fill="${fg}"/>`; }));
+      return `<svg viewBox="0 0 100 100"><rect width="100" height="100" fill="${bg}"/>${px}<rect x="70" y="70" width="7" height="7" fill="${fg}"/></svg>`;
+    },
+  },
+];
+
+const q = s => s.replaceAll('"', "'");
+const status = `<div class="status"><span>9:41</span><i></i><span class="sys">${ICON.wifi}${ICON.batt}</span></div>`;
+const wm = (d, txt='DRFT') => d.lower ? txt.toLowerCase() : txt;
+
+function phones(d) {
+  const a = d.app;
+  const vars = `--a-bg:${a.bg};--a-fg:${a.fg};--a-muted:${a.muted};--a-body:${a.body};--a-bar:${a.bar};--a-bar-border:${a.barBorder};--a-radius:${a.radius};--a-fab-radius:${a.fabRadius};--a-accent:${a.accent};--a-on-accent:${a.onAccent};--a-shield:${a.shield};--a-pill:${a.pill};--a-pill-fg:${a.pillFg};--a-toast:${a.toast};--a-toast-fg:${a.toastFg}`;
+  const wmStyle = d.wmStretch ? `font-stretch:${d.wmStretch}` : '';
+  return `
+  <div class="phones" style="${vars}">
+    <div class="phone" role="img" aria-label="${d.name} start screen">
+      <div class="screen">${status}
+        <div class="home">
+          <div class="mk">${d.mark()}</div>
+          <div class="wm" style="${wmStyle}">${wm(d)}</div>
+          <div class="tag">${d.tag}</div>
+          <div class="url">${ICON.search}<span>Search or enter address</span></div>
+          <div class="hint">Trackers are blocked automatically.<br>Tap Erase and the whole session is gone.</div>
+        </div>
+      </div>
+    </div>
+    <div class="phone" role="img" aria-label="${d.name} browsing screen with Erase button">
+      <div class="screen">${status}
+        <div class="toolbar">${ICON.shield}<span class="host">monsoonwatch.example</span><span class="count">14 blocked</span></div>
+        <div class="page">
+          <div class="src">WEATHER · SAMPLE PAGE</div>
+          <h3>Monsoon reaches Kerala three days early</h3>
+          <p>Forecasters expect heavy showers along the western coast through the weekend, with the system moving north towards Goa by Tuesday.</p>
+          <p>Fishing advisories remain in place for the Lakshadweep sea until conditions settle.</p>
+        </div>
+        <div class="fab">${ICON.erase}<span>Erase</span></div>
+        <div class="toast"><span><b>Session erased.</b> Nothing kept.</span></div>
+      </div>
+    </div>
+  </div>`;
+}
+
+function launcher(d) {
+  const tile = d.mark();
+  return `
+  <div class="launcher" style="--wall:${d.wall}">
+    <figure><span class="ic squircle" style="width:76px;height:76px;overflow:hidden">${tile}</span><figcaption>DRFT<small>squircle mask</small></figcaption></figure>
+    <figure><span class="ic circle" style="width:60px;height:60px;overflow:hidden">${tile}</span><figcaption>DRFT<small>circle mask</small></figcaption></figure>
+    <figure><span class="ic mono" style="width:60px;height:60px;overflow:hidden">${d.mono('#D7E3FF', '#2D3A55')}</span><figcaption>DRFT<small>Android themed</small></figcaption></figure>
+    <figure><span class="ic squircle" style="width:36px;height:36px;overflow:hidden">${tile}</span><figcaption>36px<small>notification</small></figcaption></figure>
+  </div>`;
+}
+
+const lineup = document.getElementById('lineup');
+const dirs = document.getElementById('dirs');
+
+D.forEach(d => {
+  lineup.insertAdjacentHTML('beforeend',
+    `<a href="#${d.id}">${d.mark()}<span><b>${d.letter} · ${d.name}</b><span>${d.line}</span></span></a>`);
+
+  const palette = d.palette.map(([n, hex, on, role]) =>
+    `<div class="chip" style="background:${hex};color:${on}"><b>${n}</b><code>${hex}</code><br>${role}</div>`).join('');
+  const facts = d.facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
+  const wmStyle = d.wmStretch ? `font-stretch:${d.wmStretch}` : '';
+
+  dirs.insertAdjacentHTML('beforeend', `
+  <section class="dir" id="${d.id}" aria-labelledby="${d.id}-h"
+    style="--s-bg:${d.s.bg};--s-fg:${d.s.fg};--s-muted:${d.s.muted};--s-font:${q(d.font)};--s-h2:${q(d.h2)};--s-wordmark:${q(d.wordmark)};--s-wm-track:${d.wmTrack};--s-spec:${q(d.spec)}">
+    <div class="dir-inner">
+      <div>
+        <h2 id="${d.id}-h" style="${d.h2style || ''}">${d.letter} · ${d.name}</h2>
+        <p class="thesis">${d.thesis}</p>
+        <div class="markbox">
+          <span class="big" style="overflow:hidden;display:block">${d.mark()}</span>
+          <span class="wordmark" style="${wmStyle}">${wm(d)}</span>
+        </div>
+        <div class="palette">${palette}</div>
+        <div class="type">
+          <div class="spec" style="${wmStyle}">Aa Rr 0–9</div>
+          <small>${d.fontName}. Free on Google Fonts (OFL) and safe to bundle in the APK.</small>
+        </div>
+        <dl class="facts">${facts}</dl>
+      </div>
+      <div class="stage">
+        ${phones(d)}
+        ${launcher(d)}
+      </div>
+    </div>
+  </section>`);
+});
+</script>
+</body>
+</html>

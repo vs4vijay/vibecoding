@@ -21,3 +21,6 @@ Thumbs.db
 *.keystore
 *.jks
 keystore.properties
+
+# Editable Firefox source copy for writing patches (scripts/workspace.sh)
+/workspace/

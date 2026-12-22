@@ -14,7 +14,7 @@ campaign, no multiplayer, no external art assets — everything is procedural.
 
 ```bash
 bun install        # once
-bun run dev        # Vite dev server (http://localhost:5173)
+bun run dev        # Vite dev server (http://localhost:19408)
 ```
 
 Play in a desktop browser (keyboard + mouse required — the game shows a

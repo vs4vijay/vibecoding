@@ -1,0 +1,145 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-10-05T18:26:23Z",
+  "title": "Design System: Vibecoding Arcade",
+  "extensions": {
+    "colorMeta": {
+      "paper": { "role": "neutral", "displayName": "Cool Newsprint", "canonical": "#f0f1ee", "tonalRamp": ["#0b0b0a", "#212220", "#3a3b38", "#555653", "#71726f", "#8f8f8d", "#bdbebb", "#eeefec"] },
+      "tint": { "role": "neutral", "displayName": "Newsprint Tint", "canonical": "#e7e8e2", "tonalRamp": ["#0b0c08", "#21221e", "#3a3b36", "#555651", "#71726d", "#8f908a", "#bdbeb9", "#eeefe9"] },
+      "ink": { "role": "neutral", "displayName": "Press Ink", "canonical": "#171512", "tonalRamp": ["#0d0b08", "#23211e", "#3c3a37", "#575551", "#74716d", "#918f8b", "#c0bdb9", "#f1eeea"] },
+      "ink-soft": { "role": "neutral", "displayName": "Hairline Ink", "canonical": "rgba(23, 21, 18, 0.26)", "tonalRamp": ["#0d0b08", "#23211e", "#3c3a37", "#575551", "#74716d", "#918f8b", "#c0bdb9", "#f1eeea"] },
+      "dim": { "role": "neutral", "displayName": "Desk Grey", "canonical": "#6b675c", "tonalRamp": ["#0e0b04", "#252118", "#3e3a30", "#59554a", "#757166", "#938f83", "#c2bdb1", "#f3eee2"] },
+      "mag": { "role": "primary", "displayName": "Process Magenta", "canonical": "#d6106e", "tonalRamp": ["#210009", "#45001e", "#6f0035", "#9e004e", "#cd0468", "#f33b85", "#fd9cb8", "#ffe8ed"] },
+      "mag-hover": { "role": "primary", "displayName": "Interactive Magenta", "canonical": "#c30e64", "tonalRamp": ["#200009", "#45001e", "#6f0035", "#9d014e", "#c91a69", "#ee4586", "#fe9cb8", "#fee8ed"] },
+      "mag-text": { "role": "primary", "displayName": "Magenta on Paper", "canonical": "#b00d5b", "tonalRamp": ["#210009", "#45001f", "#6f0036", "#9d024f", "#c42a6b", "#e74f88", "#ff9bb9", "#fee8ed"] },
+      "mag-lift": { "role": "primary", "displayName": "Magenta on Ink", "canonical": "#f0338e", "tonalRamp": ["#21000b", "#440022", "#6e003b", "#9c0056", "#cc0273", "#f33790", "#ff9abe", "#ffe7ef"] },
+      "cyan": { "role": "secondary", "displayName": "Press Cyan", "canonical": "#0087c8", "tonalRamp": ["#000d1c", "#00243c", "#003f61", "#025b88", "#0479b3", "#2798da", "#79c7fe", "#e0f1fe"] },
+      "yel": { "role": "tertiary", "displayName": "Press Yellow", "canonical": "#f2c500", "tonalRamp": ["#120a00", "#2b2000", "#483900", "#675301", "#896f03", "#ac8c07", "#e3b905", "#ffeeba"] }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Display / Masthead", "purpose": "The masthead only — one Barlow Condensed 900 uppercase line per page, set solid at 0.96 leading." },
+      "headline": { "displayName": "Headline", "purpose": "Department titles, cover story, editor's desk — 900 uppercase, leading 1." },
+      "title": { "displayName": "Title", "purpose": "Feature and cover-line titles — 700 uppercase, leading 1.04." },
+      "body": { "displayName": "Body", "purpose": "Reading copy and decks in the system sans, measured 44–68ch." },
+      "label": { "displayName": "Label / Press Furniture", "purpose": "Mono captions, folio, control trays, meta lines — lowercase, normal tracking, tabular numerals. Wide-tracked uppercase is for short labels only." }
+    },
+    "shadows": [],
+    "motion": [
+      { "name": "ease-signature", "value": "cubic-bezier(0.16, 1, 0.3, 1)", "purpose": "The press's only easing — plate motion and scroll reveals share it." },
+      { "name": "press-register", "value": "transform 1s cubic-bezier(0.16, 1, 0.3, 1), opacity 1s cubic-bezier(0.16, 1, 0.3, 1)", "purpose": "The authored load moment: masthead plates print into register; magenta plate delayed 0.12s. Hover re-split runs the same curve at 0.5s." },
+      { "name": "ink-in-reveal", "value": "opacity 0.55s cubic-bezier(0.16, 1, 0.3, 1), transform 0.55s cubic-bezier(0.16, 1, 0.3, 1)", "purpose": "IntersectionObserver ink-in: translateY(14px) to 0 as sections enter; disabled under prefers-reduced-motion and without JS." },
+      { "name": "fill-fast", "value": "background-color 0.14s ease / 0.16s ease", "purpose": "State fills — cover lines and play links at 0.14s, primary button at 0.16s. Fill, never glow." },
+      { "name": "arrow-nudge", "value": "transform 0.18s ease", "purpose": "Arrows translateX(5px) on hover/focus of their link." }
+    ],
+    "breakpoints": [
+      { "name": "md", "value": "980px", "purpose": "Cover spread stacks to one column; features reflow from span 4 to span 6." },
+      { "name": "sm", "value": "640px", "purpose": "Features span 12, strip motif stacks, wrap padding drops to 18px, folio marks hide." }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The ink-block PLAY button — Press Ink fill, condensed caps, arrow; floods Interactive Magenta on hover.",
+      "html": "<a class=\"ds-btn-primary\" href=\"#\">Play free <svg class=\"ds-ar\" viewBox=\"0 0 20 12\" width=\"19\" height=\"12\" aria-hidden=\"true\"><path d=\"M0 6 H17 M12 1 L18 6 L12 11\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/></svg></a>",
+      "css": ".ds-btn-primary{--ds-ink:#171512;--ds-paper:#f0f1ee;--ds-mag-hover:#c30e64;display:inline-flex;align-items:center;gap:11px;background:var(--ds-ink);color:var(--ds-paper);font:700 0.95rem/1 \"Barlow Condensed\",\"Arial Narrow\",Arial,sans-serif;letter-spacing:0.2em;text-transform:uppercase;text-indent:0.1em;padding:15px 24px 14px;text-decoration:none;transition:background-color 0.16s ease}.ds-btn-primary:hover,.ds-btn-primary:focus-visible{background:var(--ds-mag-hover);color:var(--ds-paper)}.ds-btn-primary:focus-visible{outline:2px solid var(--ds-ink);outline-offset:3px}.ds-btn-primary .ds-ar{flex:none}"
+    },
+    {
+      "name": "Cover Line",
+      "kind": "custom",
+      "refersTo": "coverline",
+      "description": "Direct play link in the ruled \"Also inside\" stack — title over mono genre, arrow right; floods magenta and flips text to paper on hover.",
+      "html": "<a class=\"ds-coverline\" href=\"#\"><span class=\"ds-coverline__title\">Undead Driver</span><span class=\"ds-coverline__genre\">shoot · scrape · survive</span><svg class=\"ds-ar\" viewBox=\"0 0 20 12\" width=\"20\" height=\"12\" aria-hidden=\"true\"><path d=\"M0 6 H17 M12 1 L18 6 L12 11\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/></svg></a>",
+      "css": ".ds-coverline{--ds-ink:#171512;--ds-ink-soft:rgba(23,21,18,0.26);--ds-paper:#f0f1ee;--ds-dim:#6b675c;--ds-mag-hover:#c30e64;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 14px;padding:13px 8px 12px 4px;text-decoration:none;border-top:1px solid var(--ds-ink);border-bottom:1px solid var(--ds-ink-soft);transition:background-color 0.14s ease}.ds-coverline__title{grid-column:1;font:700 1.42rem/1.05 \"Barlow Condensed\",\"Arial Narrow\",Arial,sans-serif;letter-spacing:0.02em;text-transform:uppercase;color:var(--ds-ink)}.ds-coverline__genre{grid-column:1;font:500 0.76rem/1.4 ui-monospace,\"SF Mono\",Menlo,Consolas,monospace;color:var(--ds-dim)}.ds-coverline .ds-ar{grid-column:2;grid-row:1 / span 2;color:var(--ds-ink);transition:transform 0.18s ease,color 0.14s ease}.ds-coverline:hover,.ds-coverline:focus-visible{background:var(--ds-mag-hover)}.ds-coverline:hover .ds-coverline__title,.ds-coverline:focus-visible .ds-coverline__title,.ds-coverline:hover .ds-coverline__genre,.ds-coverline:focus-visible .ds-coverline__genre,.ds-coverline:hover .ds-ar,.ds-coverline:focus-visible .ds-ar{color:var(--ds-paper)}.ds-coverline:hover .ds-ar,.ds-coverline:focus-visible .ds-ar{transform:translateX(5px)}.ds-coverline:focus-visible{outline:2px solid var(--ds-ink);outline-offset:3px}"
+    },
+    {
+      "name": "Department Tab",
+      "kind": "nav",
+      "refersTo": "dept-tab",
+      "description": "Tab strip item that closes the cover and starts the feature well; fills Press Ink and flips to paper on hover.",
+      "html": "<nav aria-label=\"Issue contents\" style=\"display:flex\"><a class=\"ds-tab\" href=\"#drive\">Drive</a><a class=\"ds-tab\" href=\"#run\">Run</a><a class=\"ds-tab\" href=\"#fight\">Fight</a></nav>",
+      "css": ".ds-tab{--ds-ink:#171512;--ds-paper:#f0f1ee;display:inline-block;font:700 0.95rem/1 \"Barlow Condensed\",\"Arial Narrow\",Arial,sans-serif;letter-spacing:0.18em;text-transform:uppercase;text-indent:0.18em;text-decoration:none;color:var(--ds-ink);padding:9px 18px 8px;border-left:1px solid var(--ds-ink);transition:background-color 0.14s ease,color 0.14s ease}.ds-tab:last-child{border-right:1px solid var(--ds-ink)}.ds-tab:hover,.ds-tab:focus-visible{background:var(--ds-ink);color:var(--ds-paper)}.ds-tab:focus-visible{outline:2px solid var(--ds-ink);outline-offset:3px}"
+    },
+    {
+      "name": "Play Link",
+      "kind": "custom",
+      "refersTo": "play-link",
+      "description": "The feature-level play affordance — no fill, a heavy 3px ink underline under condensed caps; underline and text turn magenta and the arrow nudges on hover.",
+      "html": "<a class=\"ds-play-link\" href=\"#\">Play free <svg class=\"ds-ar\" viewBox=\"0 0 20 12\" width=\"19\" height=\"12\" aria-hidden=\"true\"><path d=\"M0 6 H17 M12 1 L18 6 L12 11\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/></svg></a>",
+      "css": ".ds-play-link{--ds-ink:#171512;--ds-mag-text:#b00d5b;display:inline-flex;align-items:center;gap:10px;font:700 0.88rem/1 \"Barlow Condensed\",\"Arial Narrow\",Arial,sans-serif;letter-spacing:0.22em;text-transform:uppercase;text-indent:0.1em;text-decoration:none;color:var(--ds-ink);border-bottom:3px solid var(--ds-ink);padding-bottom:6px;transition:color 0.14s ease,border-color 0.14s ease}.ds-play-link .ds-ar{transition:transform 0.18s ease}.ds-play-link:hover,.ds-play-link:focus-visible{color:var(--ds-mag-text);border-bottom-color:var(--ds-mag-text)}.ds-play-link:hover .ds-ar,.ds-play-link:focus-visible .ds-ar{transform:translateX(5px)}.ds-play-link:focus-visible{outline:2px solid var(--ds-ink);outline-offset:3px}"
+    },
+    {
+      "name": "Controls Tray",
+      "kind": "card",
+      "refersTo": "specs-tray",
+      "description": "The boxed CONTROLS tray on every feature — 1px ink border, wide-tracked mono label, kbd key faces; square corners.",
+      "html": "<div class=\"ds-specs-tray\"><span class=\"ds-specs-tray__label\">Controls</span><p class=\"ds-specs-tray__keys\"><kbd>WASD</kbd> move · <kbd>Mouse</kbd> aim &amp; fire · <kbd>R</kbd> reload</p></div>",
+      "css": ".ds-specs-tray{--ds-ink:#171512;--ds-paper:#f0f1ee;--ds-dim:#6b675c;border:1px solid var(--ds-ink);padding:9px 12px 10px;max-width:360px}.ds-specs-tray__label{display:block;font:700 0.72rem/1 ui-monospace,\"SF Mono\",Menlo,Consolas,monospace;letter-spacing:0.24em;text-transform:uppercase;color:var(--ds-dim);margin-bottom:6px}.ds-specs-tray__keys{margin:0;font:500 0.78rem/1.9 ui-monospace,\"SF Mono\",Menlo,Consolas,monospace;letter-spacing:0.01em;color:var(--ds-ink)}.ds-specs-tray kbd{display:inline-block;padding:0 5px;border:1px solid var(--ds-ink);border-radius:3px;background:var(--ds-paper);color:var(--ds-ink);font:inherit;line-height:1.5;white-space:nowrap}"
+    },
+    {
+      "name": "Folio Bar",
+      "kind": "custom",
+      "refersTo": "paper",
+      "description": "OWN-WORLD press furniture: ruled folio row with site mark, small CMYK plate chip, and live press-time clock with magenta FREE stamp.",
+      "html": "<div class=\"ds-folio\"><a class=\"ds-folio__site\" href=\"#\">vs4vijay.github.io/vibecoding</a><span class=\"ds-folio__plates\" aria-hidden=\"true\"><i></i><i></i><i></i><i></i></span><span class=\"ds-folio__clock\">press time <b>14:02:36</b> · <span class=\"ds-folio__free\">free</span></span></div>",
+      "css": ".ds-folio{--ds-ink:#171512;--ds-paper:#f0f1ee;--ds-mag:#d6106e;--ds-mag-text:#b00d5b;--ds-cyan:#0087c8;--ds-yel:#f2c500;display:flex;align-items:center;justify-content:space-between;gap:16px;border-bottom:1px solid var(--ds-ink);padding:10px 2px 12px;font:500 0.76rem/1 ui-monospace,\"SF Mono\",Menlo,Consolas,monospace;font-variant-numeric:tabular-nums;color:var(--ds-ink)}.ds-folio__site{font-weight:700;color:inherit;text-decoration:none}.ds-folio__site:hover{color:var(--ds-mag-text)}.ds-folio__plates{display:flex}.ds-folio__plates i{width:13px;height:13px;display:block}.ds-folio__plates i:nth-child(1){background:var(--ds-cyan)}.ds-folio__plates i:nth-child(2){background:var(--ds-mag)}.ds-folio__plates i:nth-child(3){background:var(--ds-yel)}.ds-folio__plates i:nth-child(4){background:var(--ds-ink)}.ds-folio__clock b{color:var(--ds-ink);font-weight:700}.ds-folio__free{font-weight:700;color:var(--ds-mag-text);text-transform:uppercase}"
+    },
+    {
+      "name": "Masthead Plates",
+      "kind": "custom",
+      "refersTo": "display",
+      "description": "The signature: three stacked copies of the title with cyan/magenta ghost plates (mix-blend multiply) split out of register, printing into register on hover — the page's load moment compressed into a demo.",
+      "html": "<h2 class=\"ds-masthead\"><span class=\"ds-masthead__plate ds-masthead__plate--c\" aria-hidden=\"true\">Vibecoding Arcade</span><span class=\"ds-masthead__plate ds-masthead__plate--m\" aria-hidden=\"true\">Vibecoding Arcade</span><span class=\"ds-masthead__text\">Vibecoding Arcade</span></h2>",
+      "css": ".ds-masthead{--ds-ink:#171512;--ds-cyan:#0087c8;--ds-mag:#d6106e;position:relative;margin:0;font:900 clamp(3.1rem,9vw,6rem)/0.96 \"Barlow Condensed\",\"Arial Narrow\",Arial,sans-serif;letter-spacing:-0.015em;text-transform:uppercase;text-align:center;cursor:default}.ds-masthead__text{position:relative;z-index:2;display:block;color:var(--ds-ink)}.ds-masthead__plate{position:absolute;inset:0;z-index:1;display:block;pointer-events:none;user-select:none;mix-blend-mode:multiply;transition:transform 0.5s cubic-bezier(0.16,1,0.3,1)}.ds-masthead__plate--c{color:var(--ds-cyan);transform:translate(-3px,-2px)}.ds-masthead__plate--m{color:var(--ds-mag);transform:translate(3px,2px);transition-delay:0.06s}.ds-masthead:hover .ds-masthead__plate--c{transform:translate(0,0)}.ds-masthead:hover .ds-masthead__plate--m{transform:translate(0,0);transition-delay:0s}@media (prefers-reduced-motion:reduce){.ds-masthead__plate{transition:none;transform:none}}"
+    },
+    {
+      "name": "Editor's Desk Paragraph",
+      "kind": "custom",
+      "refersTo": "body",
+      "description": "The editorial voice: system-sans column opened by a Process Magenta condensed drop cap.",
+      "html": "<p class=\"ds-desk-copy\">Every game in this issue was written, not drawn — the drop cap opens the editor's note in spot magenta, the way the press marks a column worth reading.</p>",
+      "css": ".ds-desk-copy{--ds-ink:#171512;--ds-mag:#d6106e;max-width:68ch;margin:0;font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",\"Helvetica Neue\",Helvetica,Arial,sans-serif;font-size:1.05rem;line-height:1.72;color:var(--ds-ink)}.ds-desk-copy::first-letter{float:left;font:900 4.6rem/0.82 \"Barlow Condensed\",\"Arial Narrow\",Arial,sans-serif;color:var(--ds-mag);padding:6px 12px 0 0}"
+    }
+  ],
+  "narrative": {
+    "northStar": "Issue 01: The Procedural Issue",
+    "overview": "The hub is printed, not built: the first issue of a game magazine set on a cool bleached-newsprint sheet — never warm cream, never the neon arcade the category defaults to. One heavy near-black ink does all the structural work (type, rules, bands, buttons); the CMYK identity is a press system, not a UI palette — it lives in registration marks, folio color bars, misregistered plate ghosts in the artwork, and one authored load moment where the masthead's plates print into register. Density is print density: mono captions, boxed control trays, a barcode, honest counts — and the depth cue is ink itself, because nothing on the page casts a shadow.\n\nInteraction follows light-as-state discipline: hover is a fill, never a glow. Cover lines flood process magenta and flip their text to paper; department tabs flood ink; the primary button floods the deepened magenta grade. The world refuses, and the refusal is structural: no neon glow, no CRT scanlines, no dark ground (the page ships color-scheme: light), no card boxes, no drop shadows, no rounded corners, no invented press history — the colophon names the repository as the archive.",
+    "keyCharacteristics": [
+      "Cool newsprint ground paced by full-bleed band interludes (tint, then ink) between departments",
+      "One structural ink plus three press inks used strictly as an ink system: registration marks, plate chips, ghost plates, color bars",
+      "Barlow Condensed uppercase for all display; system sans for reading; mono confined to press furniture",
+      "Structure by rules and bands: hairline top rules on features, 3px department heads, no card boxes, zero shadows",
+      "Signature motion: masthead CMYK plates print into register (~1s), then re-split on hover; ink-in reveals on scroll",
+      "Every artwork motif is a misregistered two-plate print — a cyan ghost offset under its master via <use>"
+    ],
+    "rules": [
+      { "name": "The Two-Ink Rule", "body": "Structure prints in one ink (Press Ink) on one ground (Cool Newsprint); cyan, magenta and yellow are press identity, not UI palette — they appear as registration furniture, plate ghosts, and artwork fills, and never carry text or controls.", "section": "colors" },
+      { "name": "The Functional Magenta Rule", "body": "Magenta that must be read or clicked is graded to its ground: --mag-text on paper (6.06:1), --mag-lift on ink (4.83:1); the bright artwork grade (--mag) stays under fills, plates, and decorative arrows only.", "section": "colors" },
+      { "name": "The Honest Furniture Rule", "body": "Press furniture states facts and only facts — a live clock, real counts, a decorative barcode marked aria-hidden; nothing fakes an edition, a stat, or a back issue.", "section": "colors" },
+      { "name": "The Three-Voice Rule", "body": "Barlow Condensed owns every headline, the system sans owns every paragraph, and the mono stack owns only press furniture — folio, captions, control trays, barcode, meta lines. No fourth voice enters the issue.", "section": "typography" },
+      { "name": "The Wide-Track Cap Rule", "body": "Wide letter-spacing (.18–.24em) is reserved for short uppercase labels; anything that wraps or reads as a sentence keeps normal tracking and lowercase.", "section": "typography" },
+      { "name": "The Tight Cap Rule", "body": "Display leading stays at 0.96–1.05 — uppercase condensed type is set solid, never floated in air.", "section": "typography" },
+      { "name": "The Fixed-Pitch Rule", "body": "One wrap, one 12-column grid, one rhythm for the entire issue — features align to the pitch; nothing floats free of it.", "section": "layout" },
+      { "name": "The Rule-Not-Box Rule", "body": "Structure comes from ink rules (1px hairlines, 3px department heads) and band changes — never from card boxes, panels, or shadows.", "section": "layout" },
+      { "name": "The Ink-Density Depth Rule", "body": "Never add a shadow to deepen; step the ink (paper → tint → ink) or thicken the rule instead.", "section": "elevation" },
+      { "name": "The Squared Rule", "body": "Everything is square; radius exists only as 2–3px on kbd faces and focus rings.", "section": "shapes" }
+    ],
+    "dos": [
+      "Do set every display line in Barlow Condensed uppercase at 0.96–1.05 leading, and hand anything longer than a line to the system sans.",
+      "Do express hover as an ink fill that flips the text color (cover lines → #c30e64 with paper text; tabs and the \"+more\" row → ink), never as a glow, lift, or shadow.",
+      "Do build new artwork as misregistered two-plate SVGs: a cyan <use> ghost at translate(3, 2.5) under a magenta/ink master, with an aria-label on the svg and no raster assets.",
+      "Do keep mono furniture lowercase with normal tracking and tabular numerals; reserve wide-tracked uppercase (0.18–0.24em) for short labels only.",
+      "Do invert honestly on ink bands: paper rules and text, #b5b1a3 captions, --mag-lift for magenta text, paper-colored focus outlines.",
+      "Do gate all motion behind the .js class and prefers-reduced-motion — no-JS and reduced-motion visitors get the full issue, static and in register."
+    ],
+    "donts": [
+      "Don't reintroduce the arcade default: no neon glow, no CRT scanlines, no dark ground — the issue prints color-scheme: light on cool newsprint.",
+      "Don't add box shadows, lifted cards, or rounded corners; depth is ink density and corners are square (2–3px exists only on kbd/focus).",
+      "Don't set readable text in bright artwork magenta (#d6106e) or yellow (#f2c500); use the graded magentas (--mag-text on paper, --mag-lift on ink).",
+      "Don't let cyan or yellow carry text, controls, or meaning-bearing lines — they are plate ghosts, artwork, and furniture only.",
+      "Don't fake press facts: no invented back issues, stats, or stamps — the colophon names the repository as the archive.",
+      "Don't break the fixed pitch: no off-grid floaters, no second container width, and never a warm cream ground — newsprint stays cool."
+    ]
+  }
+}

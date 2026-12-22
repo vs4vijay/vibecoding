@@ -21,6 +21,7 @@
   #   /metro-dash/        <- metro-dash/dist     (no bundler — staging copy, subpath-safe via relative paths)
   #   /midtown-blitz/     <- midtown-blitz/dist  (vite base "./", subpath-safe)
   #   /a-wild-bug/        <- a-wild-bug/dist     (vite base "./", subpath-safe)
+  #   /cs16-web/          <- cs16-web/dist       (vite base "./"; prebuild fetches sha256-pinned engine wasm)
 
 name: Deploy Games to Pages
 
@@ -42,6 +43,7 @@ on:
       - "metro-dash/**"
       - "midtown-blitz/**"
       - "a-wild-bug/**"
+      - "cs16-web/**"
       - "games-hub/**"
       - ".github/workflows/games-pages-deploy.yml"
   workflow_dispatch:
@@ -171,6 +173,16 @@ jobs:
           bun install --frozen-lockfile
           bun run build
 
+      - name: Build cs16-web
+        working-directory: cs16-web
+        # prebuild runs scripts/fetch-vendor.ts: downloads the pinned engine
+        # wasm (jsDelivr cs16-client@0.1.2 + npm xash3d-fwgs) into the
+        # gitignored public/vendor/ and fails on any sha256 mismatch.
+        # No Valve game data is ever fetched or deployed.
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+
       - name: Stage site (preserve per-game URL prefixes)
         run: |
           mkdir -p site
@@ -188,6 +200,7 @@ jobs:
           cp -r metro-dash/dist site/metro-dash
           cp -r midtown-blitz/dist site/midtown-blitz
           cp -r a-wild-bug/dist site/a-wild-bug
+          cp -r cs16-web/dist site/cs16-web
           # devils-highway: NO build step — adopted no-build game (vanilla ES
           # modules + importmap, vendored three r172). Copy the public surface
           # verbatim, like games-hub; keep dev/QA folders out of the site.

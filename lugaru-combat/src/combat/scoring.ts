@@ -7,6 +7,11 @@
  *
  * Pure data: no DOM, no clock. Callers inject nowMs (sim time, not
  * Date.now) so replays and tests stay deterministic.
+ *
+ * HUD-facing surface [ui-ux-overhaul D4]: comboState(nowMs) reads the live
+ * chain without mutating it, and drainEvents() hands out (and clears) the
+ * bounded log of score events appended by award()/registerComboHit() so the
+ * presentation layer can react without the sim knowing about UI.
  */
 
 import {
@@ -21,6 +26,7 @@ import {
   SCORE_STEALTH_KILL,
   SCORE_STYLE_WALLKICK,
 } from '../data/tuning';
+import { SCORE_EVENT_LOG_CAP } from '../data/hud';
 
 /** Every named award the ledger accepts [spec §3.6 table]. */
 export const SCORE_EVENTS = {
@@ -41,6 +47,38 @@ export interface ScoreBreakdownRow {
   label: string;
   points: number;
   count: number;
+}
+
+/**
+ * Live combo-chain snapshot for the HUD's draining bar [D4]. Read-only:
+ * querying never mutates chain state.
+ * - `hits` is the length of the most recent chain; it intentionally stays
+ *   reported (stale) while inactive so the HUD can render the "lost ×N"
+ *   presentation when the chain expires.
+ * - `windowRemainingMs` is the ms of chain gap left before expiry; 0 when
+ *   inactive. The HUD drains its bar against this.
+ * - `tier` indexes the chain table (0 = 66-hit base, …, capped at
+ *   COMBO_CHAIN_POINTS.length − 1 past the peak); 0 when inactive.
+ */
+export interface ComboState {
+  active: boolean;
+  hits: number;
+  windowRemainingMs: number;
+  tier: number;
+}
+
+/**
+ * One drained score event for popups and SFX hooks [D4]: `award()` appends
+ * kind 'named' records, registerComboHit() appends kind 'combo' records
+ * carrying the chain length after that hit. Consumed exactly once via
+ * drainEvents() — draining never touches score or breakdown.
+ */
+export interface ScoreEventRecord {
+  kind: 'named' | 'combo';
+  label: string;
+  points: number;
+  /** Combo records only: chain hit count after this hit. */
+  hits?: number;
 }
 
 /** Human-facing labels for the results screen, keyed like SCORE_EVENTS. */
@@ -65,6 +103,8 @@ interface Bucket {
 export class ScoreLedger {
   private buckets = new Map<string, Bucket>();
   private score = 0;
+  /** Drained event log [D4]; bounded by SCORE_EVENT_LOG_CAP (oldest dropped). */
+  private events: ScoreEventRecord[] = [];
 
   /** Combo-chain state: points the next chained hit is worth + last-hit ms. */
   private chainNextIdx = 0;
@@ -81,6 +121,7 @@ export class ScoreLedger {
     }
     this.score += points;
     this.addBucket(LABELS[event.type], points);
+    this.pushEvent({ kind: 'named', label: LABELS[event.type], points });
     return points;
   }
 
@@ -109,7 +150,40 @@ export class ScoreLedger {
     this.lastHitMs = nowMs;
     this.score += pts;
     this.addBucket(COMBO_LABEL, pts);
+    // After the branch above chainNextIdx always equals the chain length.
+    this.pushEvent({ kind: 'combo', label: COMBO_LABEL, points: pts, hits: this.chainNextIdx });
     return pts;
+  }
+
+  /**
+   * Read the live combo chain at sim-time nowMs without mutating it [D4].
+   * See ComboState for the inactive-state contract (stale hits, 0 remaining,
+   * tier 0).
+   */
+  comboState(nowMs: number): ComboState {
+    const hits = this.chainNextIdx;
+    const remaining = COMBO_WINDOW_MS - (nowMs - this.lastHitMs);
+    const active = hits > 0 && remaining >= 0;
+    return {
+      active,
+      hits,
+      windowRemainingMs: active ? Math.min(remaining, COMBO_WINDOW_MS) : 0,
+      tier: active ? Math.min(hits, COMBO_CHAIN_POINTS.length) - 1 : 0,
+    };
+  }
+
+  /**
+   * Hand out the score events accumulated since the last drain and clear
+   * the log [D4]. Each record is consumed exactly once; draining never
+   * touches score or breakdown. Allocation-light: returns the internal
+   * array and swaps in a fresh one (no copy). Callers on the sim step drain
+   * every step, so the array stays tiny; SCORE_EVENT_LOG_CAP bounds growth
+   * defensively if a consumer stalls.
+   */
+  drainEvents(): readonly ScoreEventRecord[] {
+    const drained = this.events;
+    this.events = [];
+    return drained;
   }
 
   /** Total accumulated score across every award and combo hit. */
@@ -120,6 +194,11 @@ export class ScoreLedger {
   /** Per-label rows in first-award order, for the results screen. */
   breakdown(): ScoreBreakdownRow[] {
     return Array.from(this.buckets.values());
+  }
+
+  private pushEvent(record: ScoreEventRecord): void {
+    if (this.events.length >= SCORE_EVENT_LOG_CAP) this.events.shift();
+    this.events.push(record);
   }
 
   private addBucket(label: string, points: number): void {

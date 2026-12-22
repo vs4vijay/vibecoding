@@ -62,6 +62,8 @@ if [ -z "${DRFT_SOURCE_ARCHIVE:-}" ]; then
   git -C "$DRFT_SRC_DIR" remote add origin "https://github.com/${FIREFOX_REPO}.git"
   git -C "$DRFT_SRC_DIR" fetch --filter=blob:none --no-tags --depth=1 origin "$FIREFOX_REV"
   git -C "$DRFT_SRC_DIR" update-ref refs/heads/drft-source FETCH_HEAD
+  # Populate the index from trees only (no blob fetch); taskgraph finds toolchain inputs via `git ls-files`.
+  git -C "$DRFT_SRC_DIR" read-tree drft-source
   manifest_vcs=1
 fi
 drft_atomic_write "$MANIFEST" <<EOF

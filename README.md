@@ -8,26 +8,29 @@ A collection of AI-assisted projects built with vibe coding - the art of coding 
 
 My Current Tooling:
 - claude
+  - `curl -fsSL https://claude.ai/install.sh | bash`
+  - `/model opusplan`
 - codex
 - opencode
 - pi / omp
 - omniroute
+- context-mode - `bun i -g context-mode && context-mode setup`
 - rtk
-- context-mode
-- playwright cli
+- playwright-cli
 - cmux
-- Superset.sh
+- orca - `brew install --cask stablyai/orca/orca`
+- Superset.sh / Paradev - `curl -fsSL https://paradev.com/cli/install.sh | sh`
 - herdr
   - herdr plugin install plannotator/herdr-annotate
   - https://colliepwa.dev/install
     - herdr plugin install AltanS/collie
     - herdr plugin action invoke start --plugin herdr.collie
 - paseo
-- orca - `brew install --cask stablyai/orca/orca`
 - Skills
   - Playwright CLI Skills
   - Superpowers
   - hyperframes
+  - OpenSpec
 - MCPs:
   - https://mcp.deepwiki.com/mcp
   - https://mcp.excalidraw.com
@@ -42,9 +45,8 @@ https://github.com/anomalyco/opencode
 The open source AI coding agent. A powerful terminal-based AI assistant for developers, providing intelligent coding assistance directly in your terminal. Supports multiple AI providers including OpenAI, Anthropic Claude, Google Gemini, and more.
 
 ```bash
-bun add -g opencode-ai
-# for opencode v2
 bun add -g --trust @opencode-ai/cli@next 
+# bun add -g opencode-ai
 
 OPENCODE_SERVER_USERNAME=viz OPENCODE_SERVER_PASSWORD=VerySecurePasswordHere opencode web --hostname 0.0.0.0 --port 3030 --mdns --mdns-domain vizcode.local
 ```
@@ -86,8 +88,6 @@ pi install git:github.com/DietrichGebert/ponytail
 pi install git:github.com/obra/superpowers
 pi install git:github.com/cathrynlavery/diagram-design
 pi install npm:@plannotator/pi-extension
-
-
 
 export LLAMA_SERVER_URL=http://127.0.0.1:11000 # or change in ~/.pi/agents/settings.json
 ```
@@ -131,6 +131,13 @@ providers:
 - playwright-cli - `bun add -g playwright-cli`
 - android-cli - https://developer.android.com/tools/agents/android-cli
 
+```bash
+# claude
+/plugin marketplace add mksglu/context-mode
+/plugin install context-mode@context-mode
+
+```
+
 ### Skills used
 
 - caveman - https://github.com/juliusbrussee/caveman
@@ -139,6 +146,7 @@ providers:
 - superpowers Skills - https://github.com/obra/superpowers
 - OpenSpec
 - diagram-design
+- archify
 
 ```bash
 
@@ -188,6 +196,16 @@ https://impeccable.style
 android-cli - https://developer.android.com/tools/agents/android-cli
 bun x skills add ParthJadhav/app-store-screenshots
 bun x skills add https://github.com/code-with-beto/skills --skill app-icon
+
+openwiki
+
+diagram-design
+
+archify
+https://github.com/tt-a1i/archify
+skills add tt-a1i/archify -g
+
+https://github.com/AminBlg/SimpleEnglish
 
 ```
 
@@ -381,6 +399,7 @@ single combined workflow (`.github/workflows/games-pages-deploy.yml`).
 | **Metro Dash** | [vs4vijay.github.io/vibecoding/metro-dash](https://vs4vijay.github.io/vibecoding/metro-dash/) | [`metro-dash/`](./metro-dash) | JavaScript ES modules, three.js r172 vendored (importmap, no build step) · optional Elysia leaderboard API · full UI/UX pass |
 | **Midtown Blitz** | [vs4vijay.github.io/vibecoding/midtown-blitz](https://vs4vijay.github.io/vibecoding/midtown-blitz/) | [`midtown-blitz/`](./midtown-blitz) | JavaScript, Vite 6, three.js r171, WebAudio synthesis |
 | **A Wild Bug** | [vs4vijay.github.io/vibecoding/a-wild-bug](https://vs4vijay.github.io/vibecoding/a-wild-bug/) | [`a-wild-bug/`](./a-wild-bug) | TypeScript, Vite 6, three.js, WebAudio synthesis |
+| **CS16 Web** | [vs4vijay.github.io/vibecoding/cs16-web](https://vs4vijay.github.io/vibecoding/cs16-web/) | [`cs16-web/`](./cs16-web) | TypeScript, Vite, Xash3D-FWGS WASM (bring your own CS 1.6 data; OPFS + service-worker cache; WebRTC network play) |
 | **Dustline** | local server — `cd dustline && bun run dev` ([quickstart](./dustline#readme)) | [`dustline/`](./dustline) | TypeScript, Vite, three.js · Bun + Hono + WebSocket |
 
 Dustline is the exception to the Pages flow: it needs its own WebSocket game

@@ -1,0 +1,319 @@
+DRFT patch: remove-telemetry
+Why: DRFT ships with no telemetry: Glean uploads are discarded, the usage-reporting ping, Nimbus experiment fetching, and Sentry/Socorro crash uploads are removed, along with their settings.
+Base: mozilla-firefox/firefox@a077abc2b0f43ed7cc59a8bfcd873e683500d23a
+
+diff --git a/app/src/main/java/org/mozilla/focus/Components.kt b/app/src/main/java/org/mozilla/focus/Components.kt
+index 8a0ea4fe..02f4aaaa 100644
+--- a/app/src/main/java/org/mozilla/focus/Components.kt
++++ b/app/src/main/java/org/mozilla/focus/Components.kt
+@@ -54,10 +54,7 @@ import mozilla.components.feature.top.sites.TopSitesUseCases
+ import mozilla.components.feature.webcompat.WebCompatFeature
+ import mozilla.components.feature.webcompat.reporter.WebCompatReporterFeature
+ import mozilla.components.lib.crash.CrashReporter
+-import mozilla.components.lib.crash.sentry.SentryService
+-import mozilla.components.lib.crash.service.CrashReporterService
+ import mozilla.components.lib.crash.service.GleanCrashReporterService
+-import mozilla.components.lib.crash.service.MozillaSocorroService
+ import mozilla.components.lib.publicsuffixlist.PublicSuffixList
+ import mozilla.components.service.location.LocationService
+ import mozilla.components.service.location.MozillaLocationService
+@@ -65,7 +62,6 @@ import mozilla.components.service.nimbus.NimbusApi
+ import mozilla.components.support.base.android.NotificationsDelegate
+ import mozilla.components.support.base.worker.Frequency
+ import mozilla.components.support.ktx.android.content.appVersionName
+-import mozilla.components.support.locale.LocaleManager
+ import mozilla.components.support.remotesettings.DefaultRemoteSettingsSyncScheduler
+ import mozilla.components.support.remotesettings.RemoteSettingsServer
+ import mozilla.components.support.remotesettings.RemoteSettingsService
+@@ -101,7 +97,6 @@ import org.mozilla.focus.telemetry.startuptelemetry.StartupActivityLog
+ import org.mozilla.focus.telemetry.startuptelemetry.StartupStateProvider
+ import org.mozilla.focus.topsites.DefaultTopSitesStorage
+ import org.mozilla.focus.utils.Settings
+-import java.util.Locale
+ import java.util.concurrent.TimeUnit
+ 
+ /**
+@@ -296,7 +291,7 @@ class Components(
+     }
+ 
+     val experiments: NimbusApi by lazy {
+-        createNimbus(context, BuildConfig.NIMBUS_ENDPOINT, remoteSettingsService.remoteSettingsService)
++        createNimbus(context, urlString = null, remoteSettingsService = null)
+     }
+ 
+     val adsTelemetry: AdsTelemetry by lazy { AdsTelemetry() }
+@@ -326,34 +321,6 @@ class Components(
+ }
+ 
+ private fun createCrashReporter(context: Context): CrashReporter {
+-    val services = mutableListOf<CrashReporterService>()
+-
+-    if (BuildConfig.SENTRY_TOKEN.isNotEmpty()) {
+-        val sentryService = SentryService(
+-            context,
+-            BuildConfig.SENTRY_TOKEN,
+-            tags = mapOf(
+-                "build_flavor" to BuildConfig.FLAVOR,
+-                "build_type" to BuildConfig.BUILD_TYPE,
+-                "locale_lang_tag" to getLocaleTag(context),
+-            ),
+-            environment = BuildConfig.BUILD_TYPE,
+-            sendEventForNativeCrashes = false, // Do not send native crashes to Sentry
+-        )
+-
+-        services.add(sentryService)
+-    }
+-
+-    val socorroService = MozillaSocorroService(
+-        context,
+-        appName = "Focus",
+-        version = org.mozilla.geckoview.BuildConfig.MOZ_APP_VERSION,
+-        buildId = org.mozilla.geckoview.BuildConfig.MOZ_APP_BUILDID,
+-        vendor = org.mozilla.geckoview.BuildConfig.MOZ_APP_VENDOR,
+-        releaseChannel = org.mozilla.geckoview.BuildConfig.MOZ_UPDATE_CHANNEL,
+-    )
+-    services.add(socorroService)
+-
+     val intent = Intent(context, MainActivity::class.java).apply {
+         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+     }
+@@ -373,7 +340,6 @@ private fun createCrashReporter(context: Context): CrashReporter {
+ 
+     return CrashReporter(
+         context = context,
+-        services = services,
+         telemetryServices = listOf(
+             GleanCrashReporterService(
+                 context,
+@@ -388,21 +354,12 @@ private fun createCrashReporter(context: Context): CrashReporter {
+         promptConfiguration = CrashReporter.PromptConfiguration(
+             appName = context.resources.getString(R.string.app_name),
+         ),
+-        shouldPrompt = CrashReporter.Prompt.ALWAYS,
++        shouldPrompt = CrashReporter.Prompt.NEVER,
+         enabled = true,
+         nonFatalCrashIntent = pendingIntent,
+     )
+ }
+ 
+-private fun getLocaleTag(context: Context): String {
+-    val currentLocale = LocaleManager.getCurrentLocale(context)
+-    return if (currentLocale != null) {
+-        currentLocale.toLanguageTag()
+-    } else {
+-        Locale.getDefault().toLanguageTag()
+-    }
+-}
+-
+ /**
+  * Gets a [SearchEngineSelectorConfig] for the app and device.
+  */
+diff --git a/app/src/main/java/org/mozilla/focus/FocusApplication.kt b/app/src/main/java/org/mozilla/focus/FocusApplication.kt
+index c77a7fe7..cb41b324 100644
+--- a/app/src/main/java/org/mozilla/focus/FocusApplication.kt
++++ b/app/src/main/java/org/mozilla/focus/FocusApplication.kt
+@@ -34,7 +34,6 @@ import mozilla.components.support.remotesettings.GlobalRemoteSettingsDependencyP
+ import mozilla.components.support.rusthttp.RustHttpConfig
+ import mozilla.components.support.webextensions.WebExtensionSupport
+ import org.mozilla.focus.biometrics.LockObserver
+-import org.mozilla.focus.experiments.finishNimbusInitialization
+ import org.mozilla.focus.ext.settings
+ import org.mozilla.focus.navigation.StoreLink
+ import org.mozilla.focus.nimbus.FocusNimbus
+@@ -200,9 +199,6 @@ open class FocusApplication : Application(), Provider {
+     protected open fun initializeTelemetry() {
+         components.metrics.initialize(this)
+         FactsProcessor.initialize()
+-        if (components.settings.isDailyUsagePingEnabled) {
+-            components.usageReportingMetricsService.start()
+-        }
+     }
+ 
+     /**
+@@ -234,12 +230,6 @@ open class FocusApplication : Application(), Provider {
+         // requests.
+         @Suppress("Deprecation")
+         RustHttpConfig.setClient(lazy { components.client.unwrap() })
+-
+-        applicationScope.launch(dispatcher) {
+-            // Now viaduct (the RustHttp client) is initialized we can ask Nimbus to fetch
+-            // experiments recipes from the server.
+-            finishNimbusInitialization(components.experiments)
+-        }
+     }
+ 
+     private fun initializeRemoteSettingsSupport() {
+diff --git a/app/src/main/java/org/mozilla/focus/fragment/CrashReporterFragment.kt b/app/src/main/java/org/mozilla/focus/fragment/CrashReporterFragment.kt
+index 90823526..3413c6b0 100644
+--- a/app/src/main/java/org/mozilla/focus/fragment/CrashReporterFragment.kt
++++ b/app/src/main/java/org/mozilla/focus/fragment/CrashReporterFragment.kt
+@@ -24,11 +24,13 @@ class CrashReporterFragment : Fragment(R.layout.fragment_crash_reporter) {
+ 
+         CrashReporter.displayed.record(NoExtras())
+ 
++        binding.sendCrashCheckbox.isChecked = false
++        binding.sendCrashCheckbox.visibility = View.GONE
++
+         binding.closeTabButton.setOnClickListener {
+-            val wantsSubmitCrashReport = binding.sendCrashCheckbox.isChecked
+-            CrashReporter.closeReport.record(CrashReporter.CloseReportExtra(wantsSubmitCrashReport))
++            CrashReporter.closeReport.record(CrashReporter.CloseReportExtra(false))
+ 
+-            onCloseTabPressed?.invoke(wantsSubmitCrashReport)
++            onCloseTabPressed?.invoke(false)
+         }
+     }
+ 
+diff --git a/app/src/main/java/org/mozilla/focus/telemetry/GleanMetricsService.kt b/app/src/main/java/org/mozilla/focus/telemetry/GleanMetricsService.kt
+index 4cbfe77a..cf9cd839 100644
+--- a/app/src/main/java/org/mozilla/focus/telemetry/GleanMetricsService.kt
++++ b/app/src/main/java/org/mozilla/focus/telemetry/GleanMetricsService.kt
+@@ -22,7 +22,6 @@ import mozilla.components.browser.state.state.selectedOrDefaultSearchEngine
+ import mozilla.components.feature.search.ext.waitForSelectedOrDefaultSearchEngine
+ import mozilla.components.feature.search.telemetry.SearchProviderModel
+ import mozilla.components.feature.search.telemetry.SerpTelemetryRepository
+-import mozilla.components.service.glean.net.ConceptFetchHttpUploader
+ import mozilla.components.support.base.log.logger.Logger
+ import mozilla.components.support.ktx.android.content.res.readJSONObject
+ import mozilla.components.support.utils.Browsers
+@@ -121,11 +120,7 @@ class GleanMetricsService(
+             uploadEnabled = telemetryEnabled,
+             configuration = Configuration(
+                 channel = BuildConfig.FLAVOR,
+-                httpClient = ConceptFetchHttpUploader(
+-                    client = lazy(LazyThreadSafetyMode.NONE) { components.client },
+-                    usePrivateRequest = true,
+-                    supportsOhttp = true,
+-                ),
++                httpClient = NoUploadPingUploader,
+             ),
+             buildInfo = GleanBuildInfo.buildInfo,
+         )
+diff --git a/app/src/main/java/org/mozilla/focus/telemetry/NoUploadPingUploader.kt b/app/src/main/java/org/mozilla/focus/telemetry/NoUploadPingUploader.kt
+new file mode 100644
+index 00000000..d3e6e108
+--- /dev/null
++++ b/app/src/main/java/org/mozilla/focus/telemetry/NoUploadPingUploader.kt
+@@ -0,0 +1,17 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++package org.mozilla.focus.telemetry
++
++import mozilla.components.service.glean.net.PingUploader
++import mozilla.telemetry.glean.net.CapablePingUploadRequest
++import mozilla.telemetry.glean.net.Incapable
++import mozilla.telemetry.glean.net.UploadResult
++
++/**
++ * Glean uploader that never sends anything off the device; every ping is discarded.
++ */
++object NoUploadPingUploader : PingUploader {
++    override fun upload(request: CapablePingUploadRequest): UploadResult = Incapable(0)
++}
+diff --git a/app/src/main/java/org/mozilla/focus/utils/Settings.kt b/app/src/main/java/org/mozilla/focus/utils/Settings.kt
+index d2d88006..e96c14e3 100644
+--- a/app/src/main/java/org/mozilla/focus/utils/Settings.kt
++++ b/app/src/main/java/org/mozilla/focus/utils/Settings.kt
+@@ -19,7 +19,6 @@ import org.mozilla.focus.components.EngineProvider.NO_VALUE
+ import org.mozilla.focus.cookiebanner.CookieBannerOption
+ import org.mozilla.focus.nimbus.FocusNimbus
+ import org.mozilla.focus.searchsuggestions.SearchSuggestionsPreferences
+-import org.mozilla.focus.telemetry.GleanMetricsService
+ 
+ /**
+  * A simple wrapper for SharedPreferences that makes reading preference a little bit easier.
+@@ -462,11 +461,8 @@ class Settings(
+     /**
+      * Determines whether the daily usage ping for telemetry is enabled.
+      */
+-    var isDailyUsagePingEnabled by booleanPreference(
+-        getPreferenceKey(R.string.pref_key_daily_usage_ping),
+-        default = GleanMetricsService.shouldTelemetryBeEnabledByDefault(context),
+-        persistDefaultIfNotExists = true,
+-    )
++    val isDailyUsagePingEnabled: Boolean
++        get() = false
+ 
+     private fun getPreferenceKey(resourceId: Int): String =
+         context.getString(resourceId)
+diff --git a/app/src/main/java/org/mozilla/focus/widget/DailyUsageReportingSwitchPreference.kt b/app/src/main/java/org/mozilla/focus/widget/DailyUsageReportingSwitchPreference.kt
+deleted file mode 100644
+index 3d17ca55..00000000
+--- a/app/src/main/java/org/mozilla/focus/widget/DailyUsageReportingSwitchPreference.kt
++++ /dev/null
+@@ -1,38 +0,0 @@
+-/* This Source Code Form is subject to the terms of the Mozilla Public
+- * License, v. 2.0. If a copy of the MPL was not distributed with this
+- * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+-
+-package org.mozilla.focus.widget
+-
+-import android.content.Context
+-import android.util.AttributeSet
+-import org.mozilla.focus.ext.components
+-import org.mozilla.focus.settings.LearnMoreSwitchPreference
+-import org.mozilla.focus.utils.SupportUtils
+-
+-/**
+- * Switch preference for enabling/disabling telemetry
+- */
+-internal class DailyUsageReportingSwitchPreference(context: Context, attrs: AttributeSet?) :
+-    LearnMoreSwitchPreference(context, attrs) {
+-
+-    init {
+-        isChecked = context.components.settings.isDailyUsagePingEnabled
+-    }
+-
+-    override fun onClick() {
+-        super.onClick()
+-        if (isChecked) {
+-            context.components.usageReportingMetricsService.start()
+-        } else {
+-            context.components.usageReportingMetricsService.stop()
+-        }
+-    }
+-
+-    override fun getLearnMoreUrl(): String {
+-        return SupportUtils.getSumoURLForTopic(
+-            SupportUtils.getAppVersion(context),
+-            SupportUtils.SumoTopic.USAGE_PING_SETTINGS,
+-        )
+-    }
+-}
+diff --git a/app/src/main/res/xml/mozilla_settings.xml b/app/src/main/res/xml/mozilla_settings.xml
+index 97cbcfa2..f53c1b84 100644
+--- a/app/src/main/res/xml/mozilla_settings.xml
++++ b/app/src/main/res/xml/mozilla_settings.xml
+@@ -41,9 +41,4 @@
+         android:layout="@layout/focus_preference_new_tab"
+         android:title="@string/preference_libraries_we_use" />
+ 
+-    <androidx.preference.Preference
+-        android:key="@string/pref_key_crash_reports"
+-        android:layout="@layout/focus_preference_new_tab"
+-        android:title="@string/preference_crashes" />
+-
+ </androidx.preference.PreferenceScreen>
+diff --git a/app/src/main/res/xml/privacy_security_settings.xml b/app/src/main/res/xml/privacy_security_settings.xml
+index 8faa1bdb..647c5dc0 100644
+--- a/app/src/main/res/xml/privacy_security_settings.xml
++++ b/app/src/main/res/xml/privacy_security_settings.xml
+@@ -139,16 +139,4 @@
+             android:title="@string/preference_https_only_title" />
+     </androidx.preference.PreferenceCategory>
+ 
+-    <androidx.preference.PreferenceCategory
+-        android:layout="@layout/preference_section_header_layout"
+-        android:title="@string/preference_category_data_choices">
+-
+-        <org.mozilla.focus.widget.DailyUsageReportingSwitchPreference
+-            android:layout="@layout/focus_preference"
+-            android:key="@string/pref_key_daily_usage_ping"
+-            android:summary="@string/preference_daily_usage_ping_description"
+-            android:title="@string/preference_daily_usage_ping_title" />
+-
+-    </androidx.preference.PreferenceCategory>
+-
+ </androidx.preference.PreferenceScreen>

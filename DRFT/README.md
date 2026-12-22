@@ -83,6 +83,18 @@ drafts. `SHA256SUMS`, source identity, signing status, and the build manifest
 are attached. Signing and publication require a separate reviewed process; no
 keystore secret is accepted by this workflow.
 
-DRFT branding and application-ID patches are deliberately gated until the
-unmodified Focus baseline has built and passed the device smoke test in both
-local and CI environments.
+## Writing patches
+
+The unmodified baseline passed CI and device validation, so DRFT patches are now
+accepted. Edit source in a gitignored workspace, not in `build/`:
+
+```bash
+bash scripts/workspace.sh init        # sparse checkout of the pinned revision + current patches
+# edit files under workspace/firefox/mobile/android/...
+bash scripts/workspace.sh status
+bash scripts/workspace.sh export focus-android remove-telemetry "Why the change exists"
+```
+
+The workspace holds only `focus-android` and `android-components` (about 160 MB),
+and tag `drft-base` marks pristine upstream. Set `DRFT_WORKSPACE_DIR` to place it
+on another disk; `init --force` recreates it after the pin moves.

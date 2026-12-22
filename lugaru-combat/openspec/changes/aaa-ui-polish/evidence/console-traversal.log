@@ -1,0 +1,7 @@
+debug	[vite] connecting...
+debug	[vite] connected.
+warning	using deprecated parameters for the initialization function; pass a single object instead
+warning	[.WebGL-0x13400432400]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
+warning	[.WebGL-0x13400432400]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
+warning	[.WebGL-0x13400432400]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
+warning	[.WebGL-0x13400432400]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels (this message will no longer repeat)

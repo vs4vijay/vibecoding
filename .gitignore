@@ -31,3 +31,6 @@ tiny-fighters/.git
 undead-driver/evidence/**/fullres/
 # AAA reference stills arrive later — local only.
 undead-driver/evidence/ref/
+
+# Impeccable review captures (evidence, not repo artifacts)
+.impeccable/review/

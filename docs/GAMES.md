@@ -24,6 +24,7 @@ without breaking the others.
 | Metro Dash | <https://vs4vijay.github.io/vibecoding/metro-dash/> | [`metro-dash/`](../metro-dash) | JavaScript ES modules · three.js r172 vendored (importmap, no build step) · optional Elysia leaderboard API | bun `.qa` suites (482 checks) + acceptance walk + `?freeze` captures |
 | Midtown Blitz | <https://vs4vijay.github.io/vibecoding/midtown-blitz/> | [`midtown-blitz/`](../midtown-blitz) | JavaScript, Vite 6, three.js r171, WebAudio synthesis | 21 plain-node harnesses (`scripts/*-test.mjs`) |
 | A Wild Bug | <https://vs4vijay.github.io/vibecoding/a-wild-bug/> | [`a-wild-bug/`](../a-wild-bug) | TS strict · Vite 6 · three.js · WebAudio synthesis | Playwright probe suite (`tools/probe-ui.mjs`, 35 sections) + pinned capture harness |
+| CS16 Web | <https://vs4vijay.github.io/vibecoding/cs16-web/> | [`cs16-web/`](../cs16-web) | TS strict · Vite · Xash3D-FWGS WASM (sha256-pinned, fetched at build) · OPFS + precache SW · WebRTC | bun test (pure logic) + playwright-cli engine probe |
 
 **In development** (not deployed yet; check each folder's README/AGENTS.md for
 status): none — [`dustline/`](../dustline) below is the server-backed
@@ -112,11 +113,14 @@ Relative base is simpler; prefer it unless the game needs absolute URLs
 8. **Verify the deploy:** `gh run watch <id>`, then `curl` the page URL and
    every referenced asset (expect HTTP 200 + correct `<title>`), and confirm
    the other games still return 200 (clobber detection).
-9. **Register the game:** add a card to
+9. **Register the game:** add a feature block to
    [`games-hub/index.html`](../games-hub/index.html) (match the existing
-   card structure — inline SVG motif, accent colors, play URL), a row to the
-   table at the top of this file, and to the Games section of the root
-   `README.md`.
+   feature-block structure — a `<article class="feat">` inside the right
+   department section, with an inline SVG motif in the issue's ink/spot
+   colors, the game's title, verbatim description, controls tray, and play
+   URL; bump the title/feature counts in the masthead stats line and editor's
+   desk counters), a row to the table at the top of this file, and to the
+   Games section of the root `README.md`.
 
 ---
 

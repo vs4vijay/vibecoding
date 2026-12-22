@@ -6,7 +6,7 @@ Third-person arena combat browser remake of *Lugaru's* core loop (3D rabbit comb
 
 ```sh
 bun install          # bun ONLY — never npm/npx/yarn/pnpm
-bun run dev          # vite dev server (:5173)
+bun run dev          # vite dev server (:19408 — "lugaru-combat" leetspeak)
 bun run test         # vitest run (node env, no DOM)
 bun run typecheck    # tsc --noEmit (strict)
 bun run build        # static dist/ (base "./", deployable from any subpath)
@@ -24,7 +24,8 @@ src/
   core/          loop.ts (FixedLoop, 16.667ms step, 4-step catch-up clamp),
                  timescale.ts (hitstop/slowmo), input.ts (pointer-lock, WASD, edge sampling),
                  rng.ts (seeded mulberry32 ONLY — no Math.random/Date.now in sim)
-  data/          PURE data — ALL tunables: moves.ts, weapons.ts, tuning.ts, species.ts, waves.ts
+  data/          PURE data — ALL tunables: moves.ts, weapons.ts, tuning.ts,
+                 species.ts, waves.ts, hud.ts (HUD/popups/tally/grades/SFX)
   combat/        PURE logic — never import three/Rapier here:
                  resolver.ts (context moves), stateMachine.ts (move FSM + ledger),
                  reversal.ts, antirepetition.ts, injury.ts, scoring.ts, hitdetect.ts,
@@ -38,10 +39,18 @@ src/
                  (Rapier — cosmetic only: trimesh ground, ragdolls, knives),
                  wind.ts, bushes.ts, pickups.ts, projectiles.ts, walls.ts
   render/        scene.ts, camera.ts (chase cam), fx.ts (blood decals, dust, slow-mo), debugStats.ts
-  ui/            dom.ts, menu.ts, tutorial.ts, waves.ts, results.ts, pause.ts,
-                 persistence.ts (localStorage "lugaru-best-scores", guarded), errorScreen.ts
-tests/           vitest, node env, mirrors src/ + tests/sim/harness.test.ts
-                 + tests/perf.test.ts + tests/playwright/game-loop.test.ts
+  ui/            dom.ts (token sheet + shared components + builders),
+                 menu.ts + menuModel.ts (menu overlay + pure selection FSM),
+                 hud.ts (combat HUD, diff-before-write sync), popups.ts (pooled
+                 world-anchored score popups), controlsReference.ts (shared key
+                 list for menu + pause), pause.ts, tutorial.ts + tutorialModel.ts
+                 (step panel + pure step FSM), results.ts + grades.ts (gradeFor),
+                 death.ts, sfx.ts (synth SFX, mute persisted),
+                 persistence.ts ("lugaru-best-scores" + "lugaru-ui-prefs",
+                 guarded), errorScreen.ts
+tests/           vitest (excludes tests/playwright/), node env, mirrors src/
+                 + tests/sim/harness.test.ts + tests/perf.test.ts
+                 + tests/playwright/ (game-loop + a11y-flow; run `bun run test:e2e`)
 ```
 
 ## Invariants (enforced by reviews/tests — do not break)
@@ -63,6 +72,7 @@ tests/           vitest, node env, mirrors src/ + tests/sim/harness.test.ts
 - **Big vendor chunks:** Rapier + three are ~800 kB total — `vite.config.ts` raises `chunkSizeWarningLimit` to 900 and splits them via `build.rolldownOptions.output.codeSplitting` (not deprecated `manualChunks`).
 - **Favicon:** inline SVG data-URI in `index.html` — no asset file, no 404 console error.
 - **UI roots:** menus/tutorial/waves/results/pause live on separate DOM roots from the canvas; pause auto-triggers on Esc/blur/pointer-lock loss.
+- **Combo scoring wiring:** the combo chain advances ONLY from `game.ts landHit` (player strikes, after named awards), timestamped with the `simNowMs` accumulator; `startArena` REASSIGNS `this.ledger` per run — always read chain state through `game.ledger`, never a cached ref. `drainScoreEvents()`/`drainScorePopups()` return the FILLED buffer (double-buffer swap). Plain KOs append no ledger event — KO SFX uses downed-count rising edges.
 
 ## Verification expectations
 

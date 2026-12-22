@@ -416,10 +416,14 @@ explicitly unsigned release candidate without risking accidental publication.
 
 ## Phase 9 — Add DRFT customization infrastructure later
 
-**Status: Correctly gated by the plan (2026-07-23).** No identity patch is
-applied before the upstream baseline is proven locally and in CI. Patch
-ordering, content hashing, target mapping, invalidation, and empty-baseline
-tests are ready for the first reviewable identity patch after that gate.
+**Status: Gate cleared (2026-11-03); customization in progress.** The
+unmodified baseline is proven: GitHub Actions run
+[41532040383](https://github.com/SoniconHQ/projects/actions/runs/41532040383)
+("DRFT 0.3.0", `main` @ `11560ac`) concluded successfully on 2026-11-02, and the
+maintainer installed and validated the APK on a physical device (reported
+2026-11-03; no device log is stored in this repository). Patches are written in
+the gitignored `workspace/` checkout (`scripts/workspace.sh`) and exported into
+`patches/`.
 
 ### User-visible outcome
 

@@ -88,8 +88,9 @@ or upstream build behavior can change output bytes. Always trust the current
 - Patch state covers the Firefox revision, ordered filenames, contents, and
   target mapping.
 - Adding, deleting, reordering, or editing a patch must invalidate patch state.
-- Do not add branding, application-ID, or product patches before the Phase 9
-  gates in `plan.md` are satisfied.
+- The Phase 9 gate is cleared (see `plan.md`). Keep one concern per patch, write
+  patches in `workspace/` with `scripts/workspace.sh`, and export them into
+  `patches/` rather than hand-editing diffs.
 
 ### Build and staging
 
@@ -179,9 +180,9 @@ rtk bash scripts/smoke.sh
 - After automated launch/process/crash checks, manually load a public HTTPS
   page, test back/forward navigation, erase the session, and confirm no crash.
 
-No device was attached during the last implementation pass. Installation,
-launch, browsing, and erase-session acceptance therefore remain external gates;
-never report them as passed without fresh device evidence.
+The maintainer validated the unmodified baseline on a physical device
+(2026-11-03). Every patched build needs its own fresh device evidence; never
+report installation, browsing, or erase as passed without it.
 
 ## CI and external gates
 

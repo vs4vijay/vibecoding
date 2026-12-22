@@ -8,7 +8,7 @@ export default defineConfig({
   retries: 0,
   reporter: 'list',
   use: {
-    baseURL: 'http://localhost:5173',
+    baseURL: 'http://localhost:19408',
     trace: 'on-first-retry',
     headless: true,
     viewport: { width: 1280, height: 720 },
@@ -17,8 +17,8 @@ export default defineConfig({
     { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
   ],
   webServer: {
-    command: 'bun run dev --port 5173 --host',
-    port: 5173,
+    command: 'bun run dev --port 19408 --host',
+    port: 19408,
     reuseExistingServer: !process.env.CI,
     timeout: 30_000,
   },

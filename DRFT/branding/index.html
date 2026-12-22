@@ -1,0 +1,707 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DRFT — Clean Slate identity</title>
+<link rel="icon" href="svg/drft-mark.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Albert+Sans:ital,wght@0,200..800;1,300..500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --ground: #F5F8FB; --surface: #FFFFFF; --line: #CFE0F0; --ink: #0E1B3D; --muted: #4A5878;
+    --drift: #2F6FD6; --thaw: #D92648; --on-thaw: #FFFFFF;
+    --night: #0B1530; --night-surface: #14213F; --night-line: #253758; --night-ink: #E8EEF6; --night-muted: #9AAAC6;
+    --ease: cubic-bezier(.16, 1, .3, 1);
+    font-family: "Albert Sans", system-ui, sans-serif;
+    color: var(--ink); background: var(--ground);
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body { -webkit-font-smoothing: antialiased; }
+  ::selection { background: var(--ink); color: var(--ground); }
+  :focus-visible { outline: 2px solid var(--drift); outline-offset: 3px; border-radius: 6px; }
+  img { display: block; }
+  .wrap { max-width: 1320px; margin: 0 auto; padding: 0 clamp(20px, 5vw, 64px); }
+  section { padding: clamp(64px, 9vw, 128px) 0 0; }
+  h2 { font-weight: 300; font-size: clamp(2.2rem, 4.2vw, 3.6rem); line-height: 1; letter-spacing: -0.03em; }
+  h3 { font-weight: 650; font-size: 1.05rem; letter-spacing: -0.005em; }
+  .lede { margin-top: 18px; font-size: 1.08rem; line-height: 1.55; color: var(--muted); max-width: 60ch; }
+  .note { font-size: .86rem; line-height: 1.5; color: var(--muted); }
+  code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: .84em; }
+
+  /* ---------- Masthead ---------- */
+  .mast { padding-top: clamp(40px, 6vw, 80px); display: grid; grid-template-columns: 1.1fr 1fr; gap: clamp(32px, 6vw, 96px); align-items: center; }
+  .lockup { display: flex; align-items: center; gap: 22px; }
+  .lockup img { width: 92px; height: 92px; border-radius: 26px; box-shadow: 0 16px 36px -16px rgba(14,27,61,.35); }
+  .lockup span { font-weight: 300; font-size: 76px; letter-spacing: .04em; line-height: 1; }
+  .mast h1 { margin-top: 40px; font-weight: 300; font-size: clamp(2.8rem, 6vw, 5.4rem); line-height: .98; letter-spacing: -0.035em; text-wrap: balance; }
+  .mast h1 b { font-weight: 650; }
+  .mast .lede { margin-top: 22px; }
+  .hero-glyph { width: 100%; max-width: 520px; justify-self: center; }
+
+  /* ---------- Phones ---------- */
+  .phone { width: 300px; aspect-ratio: 300 / 628; border-radius: 44px; padding: 9px; background: #0A0F1E; box-shadow: 0 36px 70px -32px rgba(14,27,61,.55), 0 2px 6px rgba(14,27,61,.2); flex: none; }
+  .screen { position: relative; height: 100%; border-radius: 36px; overflow: hidden; background: var(--a-bg); color: var(--a-ink); display: flex; flex-direction: column; transition: background .5s var(--ease), color .5s var(--ease); }
+  .t-light { --a-bg: var(--ground); --a-surface: var(--surface); --a-line: var(--line); --a-ink: var(--ink); --a-muted: var(--muted); --a-drift: var(--drift); --a-thaw: var(--thaw); --a-on-thaw: var(--on-thaw); --a-toast: var(--ink); --a-toast-ink: var(--ground); --a-mark: url(svg/drft-mark.svg); --a-pill: #E3EDF8; --a-icon-bg: #FFFFFF; }
+  .t-dark { --a-bg: var(--night); --a-surface: var(--night-surface); --a-line: var(--night-line); --a-ink: var(--night-ink); --a-muted: var(--night-muted); --a-drift: #7AA8F5; --a-thaw: #FF5C77; --a-on-thaw: var(--night); --a-toast: var(--night-ink); --a-toast-ink: var(--night); --a-mark: url(svg/drft-mark-night.svg); --a-pill: #1E3156; --a-icon-bg: #0E1B3D; }
+  .status { display: flex; justify-content: space-between; align-items: center; padding: 15px 24px 0; font-size: 11.5px; font-weight: 600; }
+  .status .cam { width: 10px; height: 10px; border-radius: 50%; background: #0A0F1E; position: absolute; left: 50%; top: 14px; transform: translateX(-50%); }
+  .status .sys { display: flex; gap: 5px; align-items: center; }
+  .status svg { width: 13px; height: 13px; }
+
+  .home { flex: 1; display: flex; flex-direction: column; justify-content: center; padding: 0 22px 72px; }
+  .home .mk { width: 64px; height: 64px; border-radius: 19px; margin: 0 auto; background: var(--a-mark) center / cover; box-shadow: 0 8px 20px -10px rgba(14,27,61,.4); }
+  .home .wm { text-align: center; margin-top: 14px; font-weight: 300; font-size: 32px; letter-spacing: .04em; }
+  .home .tag { text-align: center; margin-top: 6px; font-size: 13.5px; color: var(--a-muted); }
+  .url { margin-top: 28px; display: flex; gap: 10px; align-items: center; width: 100%; height: 48px; padding: 0 16px; border-radius: 24px; background: var(--a-surface); border: 1.5px solid var(--a-line); color: var(--a-muted); font: inherit; font-size: 14px; text-align: left; cursor: pointer; transition: border-color .3s var(--ease), box-shadow .3s var(--ease); }
+  .url:hover { border-color: var(--a-drift); box-shadow: 0 6px 16px -10px rgba(47,111,214,.6); }
+  .url svg { width: 17px; height: 17px; flex: none; }
+  .hint { margin-top: 14px; text-align: center; font-size: 11.5px; line-height: 1.5; color: var(--a-muted); }
+
+  .toolbar { margin: 10px 12px 0; display: flex; align-items: center; gap: 8px; height: 42px; padding: 0 12px; border-radius: 21px; background: var(--a-surface); border: 1.5px solid var(--a-line); font-size: 13px; }
+  .toolbar svg { width: 16px; height: 16px; flex: none; color: var(--a-drift); }
+  .toolbar .host { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .toolbar .count { white-space: nowrap; font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 999px; background: var(--a-pill); }
+  .page { flex: 1; padding: 22px 20px; }
+  .page .src { font-size: 10.5px; font-weight: 700; letter-spacing: .05em; color: var(--a-muted); }
+  .page h4 { font-family: Georgia, serif; font-size: 22px; line-height: 1.15; margin-top: 8px; text-wrap: balance; }
+  .page p { font-family: Georgia, serif; font-size: 12.5px; line-height: 1.6; margin-top: 10px; opacity: .86; }
+  .fab { position: absolute; right: 18px; bottom: 24px; display: flex; align-items: center; gap: 8px; height: 52px; padding: 0 20px 0 16px; border: 0; border-radius: 26px; background: var(--a-thaw); color: var(--a-on-thaw); font: inherit; font-size: 15px; font-weight: 700; box-shadow: 0 10px 22px -8px rgba(217,38,72,.55); cursor: pointer; transition: transform .25s var(--ease), box-shadow .25s var(--ease); }
+  .fab:hover { transform: translateY(-2px); box-shadow: 0 14px 26px -10px rgba(217,38,72,.6); }
+  .fab:active { transform: scale(.96); }
+  .fab svg { width: 20px; height: 20px; }
+  .toast { position: absolute; left: 14px; right: 14px; bottom: 18px; padding: 13px 16px; border-radius: 14px; background: var(--a-toast); color: var(--a-toast-ink); font-size: 13px; }
+  .toast b { font-weight: 700; }
+  .splash { flex: 1; display: grid; place-items: center; }
+  .splash .disc { width: 128px; height: 128px; border-radius: 50%; background: var(--a-icon-bg) var(--a-mark) center / 94% no-repeat; box-shadow: 0 10px 30px -14px rgba(14,27,61,.35); }
+  .bit { position: absolute; border-radius: 50%; pointer-events: none; }
+
+  /* ---------- Settings (in-phone) ---------- */
+  .t-light { --a-line-soft: #E6EEF6; }
+  .t-dark { --a-line-soft: #1C2B4A; }
+  .iconbtn { width: 40px; height: 40px; display: grid; place-items: center; border: 0; border-radius: 50%; background: transparent; color: var(--a-ink); cursor: pointer; flex: none; transition: background .25s var(--ease); }
+  .iconbtn:hover { background: var(--a-pill); }
+  .iconbtn svg { width: 21px; height: 21px; }
+  .home-gear { position: absolute; top: 38px; right: 12px; }
+  .appbar { display: flex; align-items: center; gap: 6px; padding: 8px 10px 4px; }
+  .appbar h5 { font-size: 20px; font-weight: 600; letter-spacing: -0.01em; }
+  .set { flex: 1; overflow-y: auto; padding: 4px 12px 28px; scrollbar-width: none; }
+  .set::-webkit-scrollbar { display: none; }
+  .cat { font-size: 12.5px; font-weight: 650; color: var(--a-drift); margin: 20px 8px 8px; }
+  .group { background: var(--a-surface); border-radius: 16px; overflow: hidden; }
+  .group + .group { margin-top: 12px; }
+  .row { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 56px; padding: 11px 14px; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; transition: background .2s var(--ease); }
+  .row:hover { background: color-mix(in oklab, var(--a-drift) 7%, transparent); }
+  .row + .row { border-top: 1px solid var(--a-line-soft); }
+  .row .t { flex: 1; min-width: 0; }
+  .row .t b { display: block; font-weight: 500; font-size: 14.5px; line-height: 1.3; }
+  .row .t small { display: block; margin-top: 2px; font-size: 12px; line-height: 1.38; color: var(--a-muted); }
+  .row > svg { width: 18px; height: 18px; color: var(--a-muted); flex: none; }
+  .row .lead { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: var(--a-pill); color: var(--a-ink); flex: none; }
+  .row .lead svg { width: 18px; height: 18px; }
+  .sw { position: relative; width: 46px; height: 28px; border-radius: 14px; background: var(--a-line); flex: none; transition: background .3s var(--ease); }
+  .sw::after { content: ""; position: absolute; top: 4px; left: 4px; width: 20px; height: 20px; border-radius: 50%; background: var(--a-muted); transition: transform .35s var(--ease), background .3s var(--ease); }
+  [aria-checked="true"] > .sw { background: var(--a-drift); }
+  [aria-checked="true"] > .sw::after { transform: translateX(18px); background: var(--a-surface); }
+  .rd { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--a-muted); flex: none; display: grid; place-items: center; transition: border-color .25s var(--ease); }
+  .rd::after { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--a-drift); transform: scale(0); transition: transform .3s var(--ease); }
+  [aria-checked="true"] > .rd { border-color: var(--a-drift); }
+  [aria-checked="true"] > .rd::after { transform: scale(1); }
+  .tip { display: flex; gap: 12px; align-items: flex-start; margin-top: 8px; padding: 14px; border-radius: 16px; background: var(--a-pill); font-size: 12.5px; line-height: 1.45; }
+  .tip svg { width: 20px; height: 20px; color: var(--a-drift); flex: none; margin-top: 1px; }
+  .about-head { display: grid; justify-items: center; gap: 8px; padding: 18px 0 20px; text-align: center; }
+  .about-head .mk { width: 64px; height: 64px; border-radius: 19px; background: var(--a-mark) center / cover; box-shadow: 0 8px 20px -10px rgba(14,27,61,.4); }
+  .about-head .wm { font-weight: 300; font-size: 30px; letter-spacing: .04em; line-height: 1; margin-top: 4px; }
+  .about-head small { font-size: 12px; color: var(--a-muted); }
+  .about-note { font-size: 12px; line-height: 1.5; color: var(--a-muted); padding: 14px 8px 0; }
+
+  /* ---------- Settings section ---------- */
+  .settings-grid { margin-top: 48px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 20px; align-items: start; }
+  .rules { display: grid; gap: 0; }
+  .rule { display: grid; grid-template-columns: 9.5rem 1fr; gap: 16px; padding: 14px 0; border-top: 1px solid #E3ECF5; font-size: .92rem; line-height: 1.5; }
+  .rule:first-of-type { border-top: 0; }
+  .rule dt { font-weight: 650; }
+  .rule dd { margin: 0; color: var(--muted); }
+  .specimen { display: grid; gap: 12px; }
+  .specimen .screen { height: auto; border-radius: 18px; padding: 4px 0 16px; }
+  .map { margin-top: 20px; width: 100%; border-collapse: collapse; font-size: .86rem; }
+  .map th { text-align: left; font-weight: 650; padding: 8px 10px 8px 0; border-bottom: 1px solid var(--line); }
+  .map td { padding: 8px 10px 8px 0; border-bottom: 1px solid #E3ECF5; color: var(--muted); vertical-align: top; }
+  .map td:first-child { color: var(--ink); }
+  .map i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin-right: 6px; box-shadow: inset 0 0 0 1px rgba(127,140,170,.3); }
+
+  /* ---------- Prototype ---------- */
+  .proto { display: grid; grid-template-columns: auto 1fr; gap: clamp(32px, 6vw, 96px); align-items: center; }
+  .proto-copy h3 { margin-top: 32px; }
+  .proto-copy p { margin-top: 8px; line-height: 1.55; color: var(--muted); max-width: 52ch; }
+  .controls { display: flex; gap: 12px; align-items: center; margin-top: 32px; flex-wrap: wrap; }
+  .seg { display: inline-flex; padding: 4px; border-radius: 999px; background: #E6EEF7; }
+  .seg button { border: 0; background: transparent; font: inherit; font-size: 14px; font-weight: 600; color: var(--muted); padding: 9px 18px; border-radius: 999px; cursor: pointer; transition: background .3s var(--ease), color .3s var(--ease); }
+  .seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 2px 8px -3px rgba(14,27,61,.25); }
+  .ghost { border: 1.5px solid var(--line); background: transparent; font: inherit; font-size: 14px; font-weight: 600; color: var(--ink); padding: 9px 18px; border-radius: 999px; cursor: pointer; }
+  .ghost:hover { border-color: var(--drift); }
+  .timeline { margin-top: 28px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; max-width: 520px; font-size: .84rem; }
+  .timeline div { padding: 12px 14px 14px; background: var(--surface); }
+  .timeline div:first-child { border-radius: 12px 0 0 12px; }
+  .timeline div:last-child { border-radius: 0 12px 12px 0; }
+  .timeline b { display: block; font-size: 1.3rem; font-weight: 300; letter-spacing: -0.02em; }
+  .timeline span { color: var(--muted); }
+
+  /* ---------- Mark ---------- */
+  .mark-grid { margin-top: 48px; display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: 20px; }
+  .panel { border-radius: 16px; background: var(--surface); padding: 24px; }
+  .panel.dark { background: var(--night); color: var(--night-ink); }
+  .panel.dark .note { color: var(--night-muted); }
+  .construct { position: relative; aspect-ratio: 1; border-radius: 12px; overflow: hidden; background: #FFFFFF; }
+  .construct svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .panel figcaption { margin-top: 16px; }
+  .sizes { display: flex; align-items: flex-end; gap: 22px; margin-top: 8px; }
+  .sizes figure { margin: 0; display: grid; gap: 8px; justify-items: center; font-size: .78rem; color: var(--muted); }
+  .sizes img { border-radius: 24%; box-shadow: 0 4px 12px -6px rgba(14,27,61,.35); }
+  .lockups { display: grid; gap: 14px; margin-top: 4px; }
+  .lk { display: flex; align-items: center; gap: 14px; padding: 18px 20px; border-radius: 12px; }
+  .lk img { width: 44px; height: 44px; border-radius: 13px; }
+  .lk span { font-weight: 300; font-size: 34px; letter-spacing: .04em; line-height: 1; }
+
+  /* ---------- Colour ---------- */
+  .themes { margin-top: 48px; display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  .theme { border-radius: 16px; padding: 24px; }
+  .theme.light { background: var(--surface); }
+  .theme.dark { background: var(--night); color: var(--night-ink); }
+  .theme h3 { margin-bottom: 16px; }
+  .tok { display: grid; grid-template-columns: 52px 1fr auto; gap: 14px; align-items: center; padding: 10px 0; border-top: 1px solid var(--tok-line); font-size: .9rem; }
+  .theme.light { --tok-line: #E3ECF5; } .theme.dark { --tok-line: #1E2D4D; }
+  .tok i { width: 52px; height: 36px; border-radius: 8px; box-shadow: inset 0 0 0 1px rgba(127,140,170,.25); }
+  .tok b { font-weight: 650; }
+  .tok small { display: block; opacity: .72; font-size: .8rem; margin-top: 1px; }
+  .tok code { opacity: .8; text-align: right; }
+  .tok em { font-style: normal; display: block; text-align: right; font-size: .76rem; opacity: .66; margin-top: 2px; }
+
+  /* ---------- Type ---------- */
+  .type { margin-top: 48px; display: grid; gap: 0; }
+  .ty { display: grid; grid-template-columns: 200px 1fr; gap: 24px; align-items: baseline; padding: 22px 0; border-top: 1px solid var(--line); }
+  .ty .meta { font-size: .84rem; color: var(--muted); line-height: 1.5; }
+  .ty .meta b { color: var(--ink); display: block; font-weight: 650; }
+
+  /* ---------- Icons ---------- */
+  .icons { margin-top: 48px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px; }
+  .layer { position: relative; aspect-ratio: 1; border-radius: 12px; background: #FFFFFF; overflow: hidden; }
+  .layer.check { background: repeating-conic-gradient(#EEF3F8 0 25%, #FFFFFF 0 50%) 0 0 / 16px 16px; }
+  .layer img { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .layer .safe { position: absolute; inset: 19.44%; border-radius: 50%; border: 1.5px dashed var(--thaw); }
+  .masks { display: flex; gap: 16px; align-items: center; justify-content: center; height: 100%; flex-wrap: wrap; }
+  .masks img { width: 64px; height: 64px; box-shadow: 0 6px 16px -8px rgba(0,0,0,.6); }
+  .wall { background: #3A4A5E; border-radius: 12px; aspect-ratio: 1; display: grid; place-items: center; padding: 16px; }
+  .themed { width: 64px; height: 64px; border-radius: 50%; background: #2D3A55; display: grid; place-items: center; }
+  .themed img { width: 100%; height: 100%; filter: invert(88%) sepia(14%) saturate(380%) hue-rotate(185deg) brightness(104%); }
+  .sbar { width: 100%; height: 34px; border-radius: 8px; background: #0E1B3D; display: flex; align-items: center; gap: 10px; padding: 0 12px; color: #E8EEF6; font-size: 12px; font-weight: 600; }
+  .sbar img { width: 16px; height: 16px; }
+
+  /* ---------- Screens ---------- */
+  .screens { margin-top: 48px; display: flex; gap: 28px; overflow-x: auto; padding: 8px 4px 40px; scroll-snap-type: x mandatory; scrollbar-color: var(--line) transparent; }
+  .screens > figure { margin: 0; scroll-snap-align: start; display: grid; gap: 14px; }
+  .screens figcaption { font-size: .9rem; font-weight: 600; }
+  .screens figcaption span { display: block; font-weight: 400; color: var(--muted); font-size: .82rem; margin-top: 2px; }
+
+  /* ---------- Voice & assets ---------- */
+  .voice { margin-top: 48px; display: grid; grid-template-columns: 1fr 1fr; gap: 0 48px; }
+  .vrow { display: grid; grid-template-columns: 140px 1fr; gap: 16px; padding: 16px 0; border-top: 1px solid var(--line); font-size: .95rem; line-height: 1.5; }
+  .vrow dt { color: var(--muted); font-size: .86rem; }
+  .vrow dd { margin: 0; }
+  .assets { margin-top: 48px; columns: 2; column-gap: 48px; font-size: .9rem; line-height: 1.5; }
+  .assets li { break-inside: avoid; margin-bottom: 12px; list-style: none; }
+  .assets ul { padding: 0; }
+  .assets code { color: var(--ink); }
+  .assets span { display: block; color: var(--muted); }
+  footer { margin-top: clamp(64px, 9vw, 128px); padding: 40px 0 56px; border-top: 1px solid var(--line); }
+
+  @media (max-width: 1040px) {
+    .mast, .proto { grid-template-columns: 1fr; }
+    .proto .phone { margin: 0 auto; }
+    .mark-grid, .icons { grid-template-columns: 1fr 1fr; }
+    .themes, .voice, .settings-grid { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 620px) {
+    .mark-grid, .icons { grid-template-columns: 1fr; }
+    .lockup span { font-size: 56px; }
+    .lockup img { width: 68px; height: 68px; border-radius: 20px; }
+    .ty { grid-template-columns: 1fr; gap: 6px; }
+    .assets { columns: 1; }
+    .vrow { grid-template-columns: 1fr; gap: 2px; }
+    .timeline b { font-size: 1rem; }
+    .rule { grid-template-columns: 1fr; gap: 2px; }
+    .map { font-size: .8rem; }
+    .hero-glyph { max-width: 240px; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+
+<header class="wrap mast">
+  <div>
+    <div class="lockup"><img src="svg/drft-mark.svg" alt=""><span>drft</span></div>
+    <h1>Every session starts <b>clean.</b></h1>
+    <p class="lede">The Clean Slate identity for DRFT, a private Android browser built from Firefox Focus. The mark is a D whose curve breaks into particles and blows away, which is exactly what Erase does to a session. Snow-light grounds, polar navy type, and one hot colour kept for the only destructive action.</p>
+  </div>
+  <img class="hero-glyph" src="svg/drft-glyph.svg" alt="">
+</header>
+
+<main class="wrap">
+
+  <section aria-labelledby="proto-h">
+    <div class="proto">
+      <div class="phone" id="proto"><div class="screen t-light" id="proto-screen"></div></div>
+      <div class="proto-copy">
+        <h2 id="proto-h">The erase moment</h2>
+        <p class="lede">This is the brand's signature, and it is interactive. Tap the address bar to open the sample page, then tap Erase. The page breaks into the same dots as the logo and drifts off to the right. The gear on the start screen opens working Settings.</p>
+        <div class="controls">
+          <div class="seg" role="group" aria-label="Theme">
+            <button type="button" data-theme="light" aria-pressed="true">Light</button>
+            <button type="button" data-theme="dark" aria-pressed="false">Dark</button>
+          </div>
+          <button type="button" class="ghost" id="replay">Play erase</button>
+        </div>
+        <div class="timeline">
+          <div><b>0–180ms</b><span>Text blurs and loses contrast</span></div>
+          <div><b>40–1200ms</b><span>Text becomes dots that drift right, leading edge first</span></div>
+          <div><b>1000ms</b><span>Start screen and toast arrive</span></div>
+        </div>
+        <h3>Motion rules</h3>
+        <p>One easing everywhere: exponential ease-out, <code>cubic-bezier(.16, 1, .3, 1)</code>. Particles always travel right, the direction the mark already points. Nothing bounces. With Reduce Motion on, Erase becomes a 200ms crossfade.</p>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="mark-h">
+    <h2 id="mark-h">The mark</h2>
+    <p class="lede">One solid stem for what stays (you), and seven dots that shrink as they curve round, then four that come loose and fade. It is drawn on a 100-unit grid, and every asset is generated from that geometry by <code>branding/scripts/build.mjs</code>.</p>
+    <div class="mark-grid">
+      <figure class="panel">
+        <div class="construct" id="construct"></div>
+        <figcaption><h3>Construction</h3><p class="note">Stem 11 × 58, radius 2. Bowl dots step from r 5.4 to 2.8 around a 26-unit arc. Drift dots fall from 70% to 28% opacity. Red ring: the adaptive-icon safe zone at launcher scale.</p></figcaption>
+      </figure>
+      <figure class="panel">
+        <div class="lockups">
+          <div class="lk" style="background:#F5F8FB"><img src="svg/drft-mark.svg" alt=""><span>drft</span></div>
+          <div class="lk" style="background:#0E1B3D;color:#E8EEF6"><img src="svg/drft-mark-night.svg" alt="" style="box-shadow:inset 0 0 0 1px #253758"><span>drft</span></div>
+          <div class="lk" style="background:#D92648;color:#FFFFFF"><img src="svg/drft-glyph-white.svg" alt="" style="border-radius:0"><span>drft</span></div>
+        </div>
+        <figcaption><h3>Lockups</h3><p class="note">The wordmark is always lowercase <b>drft</b> in Albert Sans Light, tracked +4%. Clear space on every side equals the stem width. Thaw red backgrounds are for campaigns only, never in the app.</p></figcaption>
+      </figure>
+      <figure class="panel">
+        <div class="sizes">
+          <figure><img src="svg/drft-mark.svg" width="96" height="96" alt="">96</figure>
+          <figure><img src="svg/drft-mark.svg" width="48" height="48" alt="">48</figure>
+          <figure><img src="svg/drft-mark.svg" width="32" height="32" alt="">32</figure>
+          <figure><img src="svg/drft-mark.svg" width="24" height="24" alt="">24</figure>
+        </div>
+        <figcaption><h3>Sizes</h3><p class="note">Full mark down to 24px. Below that, drift dots disappear into anti-aliasing, so the status bar uses the white silhouette (<code>ic_notification_drft</code>), where the dots are opaque.</p></figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section aria-labelledby="color-h">
+    <h2 id="color-h">Colour</h2>
+    <p class="lede">Restrained by design. Navy and powder do almost all the work, drift blue marks protection and focus, and Thaw appears only on Erase. If something red is on screen, it deletes things.</p>
+    <div class="themes" id="themes"></div>
+  </section>
+
+  <section aria-labelledby="type-h">
+    <h2 id="type-h">Type</h2>
+    <p class="lede">Albert Sans throughout (OFL, free to bundle in the APK). It is light and open at display sizes, and sturdy at 14sp in the toolbar. Weight carries hierarchy; size stays calm.</p>
+    <div class="type">
+      <div class="ty"><div class="meta"><b>Display</b>Light 300 · 40/44 · −3%</div><div style="font-weight:300;font-size:40px;line-height:1.1;letter-spacing:-0.03em">Every session starts clean.</div></div>
+      <div class="ty"><div class="meta"><b>Title</b>SemiBold 600 · 20/26</div><div style="font-weight:600;font-size:20px;line-height:1.3">Session erased</div></div>
+      <div class="ty"><div class="meta"><b>Body</b>Regular 400 · 15/22</div><div style="font-size:15px;line-height:1.47;max-width:60ch">Trackers are blocked automatically. When you tap Erase, your history, cookies, and open tabs are gone for good.</div></div>
+      <div class="ty"><div class="meta"><b>Label</b>Bold 700 · 13/16</div><div style="font-weight:700;font-size:13px">Erase · 14 blocked · Open in DRFT</div></div>
+      <div class="ty"><div class="meta"><b>Wordmark</b>Light 300 · +4% · lowercase</div><div style="font-weight:300;font-size:40px;letter-spacing:.04em;line-height:1">drft</div></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="icon-h">
+    <h2 id="icon-h">App icon</h2>
+    <p class="lede">An Android adaptive icon with a white background layer, a vector foreground, and a monochrome layer for Material You themed icons. The foreground sits inside the 66dp safe circle, so no launcher mask can crop a dot.</p>
+    <div class="icons">
+      <figure class="panel" style="padding:16px"><div class="layer check"><img src="svg/adaptive-foreground.svg" alt="Adaptive foreground layer"><div class="safe"></div></div><figcaption><h3>Foreground</h3><p class="note">108dp canvas, dashed safe zone. <code>ic_launcher_foreground.xml</code></p></figcaption></figure>
+      <figure class="panel" style="padding:16px"><div class="wall"><div class="masks"><img src="png/play-store-512.png" alt="" style="border-radius:50%"><img src="png/play-store-512.png" alt="" style="border-radius:30%"><img src="png/play-store-512.png" alt="" style="border-radius:50% 50% 50% 12%"><img src="png/play-store-512.png" alt="" style="border-radius:14px"></div></div><figcaption><h3>Launcher masks</h3><p class="note">Circle, squircle, teardrop, rounded square.</p></figcaption></figure>
+      <figure class="panel" style="padding:16px"><div class="wall"><div class="themed"><img src="svg/drft-glyph.svg" alt=""></div></div><figcaption><h3>Themed icon</h3><p class="note">Monochrome layer, tinted by the launcher. <code>ic_launcher_monochrome.xml</code></p></figcaption></figure>
+      <figure class="panel" style="padding:16px"><div class="layer" style="display:grid;place-items:center;background:#F5F8FB"><img src="png/play-store-512.png" alt="Play Store icon" style="position:static;width:72%;height:72%;border-radius:20%;box-shadow:0 12px 28px -14px rgba(14,27,61,.45)"></div><div class="sbar" style="margin-top:12px"><img src="svg/drft-glyph-white.svg" alt="">DRFT · Session in progress</div><figcaption><h3>Store &amp; status bar</h3><p class="note">512px Play icon, and the white notification glyph.</p></figcaption></figure>
+    </div>
+  </section>
+
+  <section aria-labelledby="screens-h">
+    <h2 id="screens-h">Key screens</h2>
+    <p class="lede">The start screen, splash, browsing, and the erased state, in both themes. The page content is a sample.</p>
+    <div class="screens" id="screens"></div>
+  </section>
+
+  <section aria-labelledby="settings-h">
+    <h2 id="settings-h">Settings</h2>
+    <p class="lede">Settings use the browser's quiet system: powder ground, white grouped cards, and navy text. Drift blue marks every control that is on or selected. Thaw never appears here, because the only red in DRFT is Erase. Try it in the prototype above with the gear on the start screen.</p>
+    <div class="settings-grid">
+      <div class="panel">
+        <h3>Component rules</h3>
+        <dl class="rules" style="margin-top:12px">
+          <div class="rule"><dt>Screen</dt><dd>Powder ground. Top bar with a back arrow and a 20sp SemiBold title. No collapsing headers, no gradients.</dd></div>
+          <div class="rule"><dt>Groups</dt><dd>White cards with 16dp radius and 12dp between groups. 1px soft dividers inside. Never a card inside a card.</dd></div>
+          <div class="rule"><dt>Category labels</dt><dd>12.5sp SemiBold in Drift, sentence case. 20dp above, 8dp below.</dd></div>
+          <div class="rule"><dt>Rows</dt><dd>At least 56dp tall. Title 14.5sp Medium in ink; summary 12sp in slate, one sentence saying what changes.</dd></div>
+          <div class="rule"><dt>Switches</dt><dd>Off: Glacier track, slate thumb. On: Drift track, white thumb. The thumb slides in 350ms ease-out.</dd></div>
+          <div class="rule"><dt>Radios</dt><dd>Drift ring and dot when selected. Theme choices apply immediately; no Save button.</dd></div>
+          <div class="rule"><dt>Navigation</dt><dd>Muted chevron on the right. A 36dp leading icon appears only on the root screen.</dd></div>
+          <div class="rule"><dt>Tips</dt><dd>One tinted card with the Drift shield, at the top of Privacy &amp; security only.</dd></div>
+          <div class="rule"><dt>Red</dt><dd>Not used in settings. A destructive confirmation, such as clearing site data, is a dialog whose action button is Thaw.</dd></div>
+          <div class="rule"><dt>Copy</dt><dd>Say what the setting does. If it can break sites, say so: "May break some videos and pages".</dd></div>
+          <div class="rule"><dt>Data</dt><dd>There is no data-sharing setting because DRFT shares nothing. Never add telemetry toggles, study opt-ins, or crash-report prompts.</dd></div>
+        </dl>
+      </div>
+      <div class="panel">
+        <h3>Mapping Focus colours</h3>
+        <p class="note" style="margin-top:8px">Focus styles settings through its own colour resources. <code>android/res/values{,-night}/drft_focus_overrides.xml</code> gives 61 of them DRFT values in each theme, using the names from the pinned Focus revision. The rest keep upstream values. The main changes:</p>
+        <table class="map">
+          <thead><tr><th>Focus resource</th><th>Light</th><th>Dark</th></tr></thead>
+          <tbody>
+            <tr><td><code>accent</code>, <code>accentBright</code>, <code>colorAccentSettings</code></td><td><i style="background:#2F6FD6"></i>Drift</td><td><i style="background:#7AA8F5"></i>Drift</td></tr>
+            <tr><td><code>colorPrimary</code>, <code>background</code>, <code>settings_background</code></td><td><i style="background:#F5F8FB"></i>Powder</td><td><i style="background:#0B1530"></i>Polar night</td></tr>
+            <tr><td><code>colorSecondary</code>, <code>modal_background</code>, <code>menuBackground</code></td><td><i style="background:#FFFFFF"></i>Surface</td><td><i style="background:#14213F"></i>Surface</td></tr>
+            <tr><td><code>primaryText</code> / <code>secondaryText</code></td><td><i style="background:#0E1B3D"></i>Navy / slate</td><td><i style="background:#E8EEF6"></i>Frost / haze</td></tr>
+            <tr><td><code>colorErase</code>, <code>destructive</code>, <code>error</code></td><td><i style="background:#D92648"></i>Thaw</td><td><i style="background:#FF5C77"></i>Thaw</td></tr>
+            <tr><td><code>homeGradient1–6</code>, <code>headerGradient*</code></td><td><i style="background:#F5F8FB"></i>Flat Powder</td><td><i style="background:#0B1530"></i>Flat night</td></tr>
+            <tr><td><code>focusContrastPink</code>, <code>firefoxInstallHint</code></td><td><i style="background:#2F6FD6"></i>Drift</td><td><i style="background:#7AA8F5"></i>Drift</td></tr>
+            <tr><td><code>snackbarBackground</code> / action</td><td><i style="background:#0E1B3D"></i>Navy, action #7AA8F5</td><td><i style="background:#E8EEF6"></i>Frost, action #1F56B8</td></tr>
+          </tbody>
+        </table>
+        <p class="note" style="margin-top:14px">Every text pair passes 4.5:1. Drift on white is 4.8:1, and the switch thumb on Drift is 4.8:1. Focus's settings font is Roboto; switching it to Albert Sans would be its own patch.</p>
+      </div>
+    </div>
+    <div class="screens" id="settings-screens"></div>
+  </section>
+
+  <section aria-labelledby="voice-h">
+    <h2 id="voice-h">Voice</h2>
+    <p class="lede">Plain, calm, and specific. Say what happened and what was removed. No fear, no hype, no exclamation marks.</p>
+    <dl class="voice">
+      <div class="vrow"><dt>Tagline</dt><dd>Every session starts clean.</dd></div>
+      <div class="vrow"><dt>Store short line</dt><dd>A private browser that forgets everything when you're done.</dd></div>
+      <div class="vrow"><dt>Erase button</dt><dd>Erase</dd></div>
+      <div class="vrow"><dt>After erase</dt><dd><b>Session erased.</b> Nothing kept.</dd></div>
+      <div class="vrow"><dt>Start hint</dt><dd>Trackers are blocked automatically. Tap Erase and the whole session is gone.</dd></div>
+      <div class="vrow"><dt>Notification</dt><dd>DRFT · Session in progress. Tap to erase.</dd></div>
+    </dl>
+  </section>
+
+  <section aria-labelledby="assets-h">
+    <h2 id="assets-h">Asset kit</h2>
+    <p class="lede">Generated with <code>rtk bun branding/scripts/build.mjs</code>. Nothing is wired into the build yet. Per <code>AGENTS.md</code>, the identity patch waits until the unmodified Focus baseline passes its device and CI gates (Phase 9).</p>
+    <div class="assets"><ul>
+      <li><code>svg/drft-mark.svg</code>, <code>drft-mark-night.svg</code><span>Master marks, light and night tiles</span></li>
+      <li><code>svg/drft-glyph.svg</code>, <code>drft-glyph-white.svg</code><span>Glyph without tile, for lockups and print</span></li>
+      <li><code>svg/adaptive-foreground.svg</code><span>Preview of the 108dp foreground layer</span></li>
+      <li><code>android/res/drawable/ic_launcher_foreground.xml</code><span>VectorDrawable foreground, also used by the Android 12+ splash</span></li>
+      <li><code>android/res/drawable/ic_launcher_monochrome.xml</code><span>Material You themed icon layer</span></li>
+      <li><code>android/res/drawable/ic_notification_drft.xml</code><span>24dp white status-bar glyph</span></li>
+      <li><code>android/res/mipmap-anydpi-v26/ic_launcher*.xml</code><span>Adaptive icon definitions</span></li>
+      <li><code>android/res/mipmap-{m…xxx}hdpi/ic_launcher*.png</code><span>Legacy launcher rasters, square and round</span></li>
+      <li><code>android/res/values{,-night}/drft_colors.xml</code><span>Light and dark colour tokens as <code>@color/drft_*</code></span></li>
+      <li><code>png/play-store-512.png</code><span>Play Store listing icon</span></li>
+    </ul></div>
+  </section>
+
+  <footer class="note">DRFT is not affiliated with Mozilla. Firefox and Firefox Focus are trademarks of the Mozilla Foundation; none of their marks or colours are used here. <a href="explorations.html">See the eight directions explored in round 1.</a></footer>
+</main>
+
+<script>
+const ICON = {
+  search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
+  shield: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>',
+  erase: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/></svg>',
+  wifi: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 20 0.5 8.5a16 16 0 0 1 23 0z"/></svg>',
+  batt: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="2" width="12" height="20" rx="2.5"/></svg>',
+  gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>',
+  back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 19-7-7 7-7M19 12H5"/></svg>',
+  chev: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>',
+  sliders: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>',
+  code: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg>',
+  info: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>',
+};
+
+/* ---------- Settings building blocks ---------- */
+const DEFAULTS = {
+  theme: 'light', engine: 'ddg',
+  sw: { ads: true, analytics: true, social: true, other: false, fonts: false, js: false, images: false, bio: false, stealth: true, safe: true, debug: false, apps: false },
+};
+const sub = s => s ? `<small>${s}</small>` : '';
+const R = {
+  nav: (title, s, go, icon) => `<button type="button" class="row"${go ? ` data-go="${go}" data-dir="1"` : ''}>${icon ? `<span class="lead">${icon}</span>` : ''}<span class="t"><b>${title}</b>${sub(s)}</span>${ICON.chev}</button>`,
+  sw: (st, key, title, s) => `<button type="button" class="row" role="switch" aria-checked="${!!st.sw[key]}" data-sw="${key}"><span class="t"><b>${title}</b>${sub(s)}</span><span class="sw"></span></button>`,
+  rd: (group, val, title, checked, s) => `<button type="button" class="row" role="radio" aria-checked="${checked}" data-rd="${group}" data-val="${val}"><span class="rd"></span><span class="t"><b>${title}</b>${sub(s)}</span></button>`,
+  bar: (title, back) => `<div class="appbar"><button type="button" class="iconbtn" data-go="${back}" data-dir="-1" aria-label="Back">${ICON.back}</button><h5>${title}</h5></div>`,
+  cat: t => `<div class="cat">${t}</div>`,
+};
+const SETTINGS = {
+  settings: () => `${status}${R.bar('Settings', 'home')}<div class="set">
+    <div class="group" style="margin-top:8px">
+      ${R.nav('General', 'Theme, language, default browser', 'general', ICON.sliders)}
+      ${R.nav('Privacy & security', 'Trackers, cookies, stealth mode', 'privacy', ICON.shield)}
+      ${R.nav('Search', 'Default search engine', 'search', ICON.search)}
+      ${R.nav('Advanced', 'Developer options', 'advanced', ICON.code)}
+    </div>
+    <div class="group">${R.nav('About DRFT', 'Version, licences, help', 'about', ICON.info)}</div>
+  </div>`,
+  general: st => `${status}${R.bar('General', 'settings')}<div class="set">
+    ${R.cat('Theme')}<div class="group" role="radiogroup" aria-label="Theme">
+      ${R.rd('theme', 'light', 'Light', st.theme === 'light')}
+      ${R.rd('theme', 'dark', 'Dark', st.theme === 'dark')}
+      ${R.rd('theme', 'device', 'Follow device theme', st.theme === 'device')}
+    </div>
+    ${R.cat('Language & default')}<div class="group">
+      ${R.nav('Language', 'Follow device language')}
+      ${R.nav('Make DRFT your default browser', 'Open links from other apps here')}
+    </div>
+  </div>`,
+  privacy: st => `${status}${R.bar('Privacy & security', 'settings')}<div class="set">
+    <div class="tip">${ICON.shield}<span>Trackers are blocked on every site. If a page looks broken, turn off one category and reload.</span></div>
+    ${R.cat('Tracking protection')}<div class="group">
+      ${R.sw(st, 'ads', 'Block ad trackers')}
+      ${R.sw(st, 'analytics', 'Block analytics trackers')}
+      ${R.sw(st, 'social', 'Block social trackers')}
+      ${R.sw(st, 'other', 'Block other content trackers', 'May break some videos and pages')}
+    </div>
+    ${R.cat('Web content')}<div class="group">
+      ${R.sw(st, 'fonts', 'Block web fonts')}
+      ${R.sw(st, 'js', 'Block JavaScript', 'Many sites will not work without it')}
+      ${R.sw(st, 'images', 'Block images')}
+    </div>
+    ${R.cat('Cookies')}<div class="group">
+      ${R.nav('Cookie banner reduction', 'Decline cookie banners automatically')}
+      ${R.nav('Block cookies', 'Third-party tracker cookies only')}
+      ${R.nav('Site permissions')}
+      ${R.nav('Exceptions', 'Sites where protection is off')}
+    </div>
+    ${R.cat('Switching apps')}<div class="group">
+      ${R.sw(st, 'bio', 'Unlock with fingerprint')}
+      ${R.sw(st, 'stealth', 'Stealth', 'Hide pages in recent apps and block screenshots')}
+    </div>
+    ${R.cat('Security')}<div class="group">
+      ${R.sw(st, 'safe', 'Safe browsing', 'Warn about deceptive and dangerous sites')}
+      ${R.nav('HTTPS-Only mode', 'On in all tabs')}
+    </div>
+  </div>`,
+  search: st => `${status}${R.bar('Search', 'settings')}<div class="set">
+    ${R.cat('Default search engine')}<div class="group" role="radiogroup" aria-label="Default search engine">
+      ${R.rd('engine', 'ddg', 'DuckDuckGo', st.engine === 'ddg')}
+      ${R.rd('engine', 'google', 'Google', st.engine === 'google')}
+      ${R.rd('engine', 'bing', 'Bing', st.engine === 'bing')}
+      ${R.rd('engine', 'wiki', 'Wikipedia', st.engine === 'wiki')}
+    </div>
+    <div class="group">${R.nav('Add another search engine')}</div>
+  </div>`,
+  advanced: st => `${status}${R.bar('Advanced', 'settings')}<div class="set">
+    ${R.cat('Developer options')}<div class="group">
+      ${R.sw(st, 'debug', 'Remote debugging via USB')}
+      ${R.sw(st, 'apps', 'Open links in apps', 'Leave DRFT when a link has an app')}
+    </div>
+  </div>`,
+  about: () => `${status}${R.bar('About DRFT', 'settings')}<div class="set">
+    <div class="about-head"><div class="mk" role="img" aria-label="DRFT"></div><div class="wm">drft</div><small>Based on Firefox Focus 150.0.3</small></div>
+    <div class="group">
+      ${R.nav('Help')}${R.nav('Privacy notice')}${R.nav('Terms of use')}
+      ${R.nav('Licensing information')}${R.nav('Libraries we use')}
+    </div>
+    <p class="about-note">DRFT is an independent browser built from Mozilla's open-source Firefox Focus. It is not made or endorsed by Mozilla.</p>
+    <p class="about-note">DRFT collects no usage data and sends no crash reports.</p>
+  </div>`,
+};
+const status = `<div class="status"><span>9:41</span><i class="cam"></i><span class="sys">${ICON.wifi}${ICON.batt}</span></div>`;
+
+const VIEWS = {
+  splash: () => `${status}<div class="splash"><div class="disc"></div></div>`,
+  home: (live, toast) => `${status}
+    <${live ? 'button type="button" data-go="settings" data-dir="1" aria-label="Settings"' : 'div'} class="iconbtn home-gear">${ICON.gear}</${live ? 'button' : 'div'}>
+    <div class="home">
+      <div class="mk" role="img" aria-label="DRFT"></div>
+      <div class="wm">drft</div>
+      <div class="tag">Every session starts clean.</div>
+      <${live ? 'button type="button" data-go="page"' : 'div'} class="url">${ICON.search}<span>Search or enter address</span></${live ? 'button' : 'div'}>
+      <div class="hint">Trackers are blocked automatically.<br>Tap Erase and the whole session is gone.</div>
+    </div>${toast ? '<div class="toast" role="status"><b>Session erased.</b> Nothing kept.</div>' : ''}`,
+  page: (live) => `${status}
+    <div class="toolbar">${ICON.shield}<span class="host">monsoonwatch.example</span><span class="count">14 blocked</span></div>
+    <div class="page">
+      <div class="src">WEATHER · SAMPLE PAGE</div>
+      <h4>Monsoon reaches Kerala three days early</h4>
+      <p>Forecasters expect heavy showers along the western coast through the weekend, with the system moving north towards Goa by Tuesday.</p>
+      <p>Fishing advisories remain in place for the Lakshadweep sea until conditions settle.</p>
+      <p>Ferry services from Kochi will run on a reduced timetable.</p>
+    </div>
+    <${live ? 'button type="button" data-go="erase"' : 'div'} class="fab">${ICON.erase}<span>Erase</span></${live ? 'button' : 'div'}>`,
+};
+for (const [k, fn] of Object.entries(SETTINGS)) VIEWS[k] = (live, toast, st = DEFAULTS) => fn(st);
+
+/* ---------- Prototype ---------- */
+const scr = document.getElementById('proto-screen');
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let toastTimer;
+const state = structuredClone(DEFAULTS);
+
+function applyTheme(choice) {
+  state.theme = choice;
+  const t = choice === 'device' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : choice;
+  scr.className = 'screen t-' + t;
+  document.querySelectorAll('.seg button').forEach(x => x.setAttribute('aria-pressed', x.dataset.theme === t));
+}
+
+function show(view, opts = {}) {
+  state.view = view;
+  scr.innerHTML = VIEWS[view](true, opts.toast, state);
+  const set = scr.querySelector('.set');
+  if (set && opts.dir && !reduce) {
+    set.animate([{ opacity: 0, transform: `translateX(${opts.dir * 28}px)` }, { opacity: 1, transform: 'none' }], { duration: 320, easing: 'cubic-bezier(.16,1,.3,1)' });
+  }
+  if (opts.toast) {
+    const t = scr.querySelector('.toast');
+    t.animate([{ transform: 'translateY(24px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 420, easing: 'cubic-bezier(.16,1,.3,1)' });
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 300, fill: 'forwards' }), 2600);
+  }
+  if (view === 'page' && !reduce) {
+    scr.querySelector('.page').animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 380, easing: 'cubic-bezier(.16,1,.3,1)' });
+  }
+}
+
+function erase() {
+  const page = scr.querySelector('.page');
+  const fab = scr.querySelector('.fab');
+  if (!page) return;
+  if (reduce) {
+    scr.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 100 }).onfinish = () => { show('home', { toast: true }); scr.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 100 }); };
+    return;
+  }
+  const box = scr.getBoundingClientRect();
+  const area = page.getBoundingClientRect();
+  const cs = getComputedStyle(scr);
+  const colors = [cs.getPropertyValue('--a-ink'), cs.getPropertyValue('--a-drift'), cs.getPropertyValue('--a-muted')];
+  page.animate([{ filter: 'blur(0)', opacity: 1 }, { filter: 'blur(5px)', opacity: 0 }], { duration: 300, easing: 'ease-out', fill: 'forwards' });
+  scr.querySelector('.toolbar').animate([{ opacity: 1 }, { opacity: .25 }], { duration: 300, fill: 'forwards' });
+  fab.animate([{ transform: 'scale(1)' }, { transform: 'scale(.92)', opacity: 0 }], { duration: 260, easing: 'cubic-bezier(.16,1,.3,1)', fill: 'forwards' });
+  const N = 120;
+  for (let i = 0; i < N; i++) {
+    const d = document.createElement('i');
+    d.className = 'bit';
+    const r = 3 + Math.random() * 6;
+    const x = area.left - box.left + Math.random() * area.width * .92;
+    const y = area.top - box.top + 10 + Math.random() * area.height * .62;
+    Object.assign(d.style, { width: r + 'px', height: r + 'px', left: x + 'px', top: y + 'px', background: colors[i % 3] });
+    scr.appendChild(d);
+    const lead = x / area.width;            // right-hand dots leave first
+    const timing = { duration: 760 + Math.random() * 280, delay: 40 + (1 - lead) * 160, fill: 'both' };
+    // Motion eases out; visibility holds, then fades — so the dots read before they leave.
+    d.animate([
+      { transform: 'translate(0,0) scale(.3)' },
+      { transform: 'translate(0,0) scale(1)', offset: .12, easing: 'cubic-bezier(.5,0,.2,1)' },
+      { transform: `translate(${110 + Math.random() * 170}px, ${(Math.random() - .5) * 60}px) scale(.4)` },
+    ], timing);
+    d.animate([{ opacity: 0 }, { opacity: 1, offset: .12 }, { opacity: .9, offset: .55 }, { opacity: 0 }], timing)
+      .onfinish = () => d.remove();
+  }
+  setTimeout(() => show("home", { toast: true }), 1000);
+}
+
+scr.addEventListener('click', e => {
+  const el = e.target.closest('[data-go], [data-sw], [data-rd]');
+  if (!el) return;
+  if (el.dataset.sw) {
+    const on = el.getAttribute('aria-checked') !== 'true';
+    state.sw[el.dataset.sw] = on;
+    el.setAttribute('aria-checked', on);
+    return;
+  }
+  if (el.dataset.rd) {
+    el.closest('[role="radiogroup"]').querySelectorAll('[role="radio"]').forEach(r => r.setAttribute('aria-checked', r === el));
+    if (el.dataset.rd === 'theme') applyTheme(el.dataset.val);
+    else state[el.dataset.rd] = el.dataset.val;
+    return;
+  }
+  const go = el.dataset.go;
+  if (go === 'erase') erase();
+  else if (VIEWS[go]) show(go, { dir: +el.dataset.dir || 0 });
+});
+document.getElementById('replay').addEventListener('click', () => {
+  show('page');
+  setTimeout(erase, reduce ? 0 : 650);
+});
+document.querySelectorAll('.seg button').forEach(b => b.addEventListener('click', () => {
+  applyTheme(b.dataset.theme);
+  if (state.view === 'general') show('general');
+}));
+show('home');
+
+/* ---------- Construction diagram ---------- */
+{
+  document.getElementById("construct").innerHTML = `<img src="svg/drft-glyph.svg" alt="" style="position:absolute;inset:0;width:100%;height:100%">` +
+    `<svg viewBox="0 0 100 100" aria-hidden="true">
+      ${Array.from({ length: 9 }, (_, i) => `<path d="M${(i + 1) * 10} 0V100M0 ${(i + 1) * 10}H100" stroke="#CFE0F0" stroke-width=".25"/>`).join('')}
+      <circle cx="40" cy="50" r="26" fill="none" stroke="#2F6FD6" stroke-width=".35" stroke-dasharray="1.2 1"/>
+      <circle cx="57" cy="50" r="45.8" fill="none" stroke="#D92648" stroke-width=".35" stroke-dasharray="2 1.5"/>
+      <path d="M27 86H38" stroke="#0E1B3D" stroke-width=".4"/><text x="32.5" y="92" font-size="3.4" text-anchor="middle" fill="#4A5878" font-family="Albert Sans">11</text>
+    </svg>`;
+}
+
+/* ---------- Colour tokens ---------- */
+const TOKENS = {
+  light: [
+    ['Powder', 'ground', '#F5F8FB', 'App background'],
+    ['Surface', 'surface', '#FFFFFF', 'Bars, sheets, icon tile'],
+    ['Glacier', 'line', '#CFE0F0', 'Outlines, dividers'],
+    ['Polar navy', 'ink', '#0E1B3D', 'Text, mark', '15.9:1 on Powder'],
+    ['Slate', 'muted', '#4A5878', 'Secondary text', '6.7:1 on Powder'],
+    ['Drift', 'drift', '#2F6FD6', 'Shield, focus, links', '4.5:1 on Powder'],
+    ['Thaw', 'thaw', '#D92648', 'Erase only', 'White label 4.9:1'],
+  ],
+  dark: [
+    ['Polar night', 'ground', '#0B1530', 'App background'],
+    ['Surface', 'surface', '#14213F', 'Bars, sheets'],
+    ['Ice line', 'line', '#253758', 'Outlines, dividers'],
+    ['Frost', 'ink', '#E8EEF6', 'Text, mark', '15.5:1 on night'],
+    ['Haze', 'muted', '#9AAAC6', 'Secondary text', '7.7:1 on night'],
+    ['Drift', 'drift', '#7AA8F5', 'Shield, focus, links', '7.5:1 on night'],
+    ['Thaw', 'thaw', '#FF5C77', 'Erase only', 'Night label 6.1:1'],
+  ],
+};
+document.getElementById('themes').innerHTML = Object.entries(TOKENS).map(([k, rows]) => `
+  <div class="theme ${k}"><h3>${k === 'light' ? 'Light theme' : 'Dark theme'}</h3>
+  ${rows.map(([n, tok, hex, role, c]) => `<div class="tok"><i style="background:${hex}"></i><div><b>${n}</b><small>${role} · <code>drft_${tok}</code></small></div><div><code>${hex}</code>${c ? `<em>${c}</em>` : ''}</div></div>`).join('')}
+  </div>`).join('');
+
+/* ---------- Static screens ---------- */
+const SHOTS = [
+  ['splash', 'light', 'Splash', 'Android 12+ splash, light'],
+  ['home', 'light', 'Start', 'Light theme'],
+  ['page', 'light', 'Browsing', 'Erase is always one tap away'],
+  ['home-toast', 'light', 'Erased', 'Toast confirms what happened'],
+  ['splash', 'dark', 'Splash', 'Dark theme'],
+  ['home', 'dark', 'Start', 'Dark theme'],
+  ['page', 'dark', 'Browsing', 'Dark theme'],
+  ['home-toast', 'dark', 'Erased', 'Dark theme'],
+];
+const strip = shots => shots.map(([v, t, title, note]) => {
+  const st = { ...DEFAULTS, theme: t };
+  const html = v === 'home-toast' ? VIEWS.home(false, true) : VIEWS[v](false, false, st);
+  return `<figure><div class="phone" role="img" aria-label="${title}, ${t} theme"><div class="screen t-${t}" inert>${html}</div></div><figcaption>${title}<span>${note}</span></figcaption></figure>`;
+}).join('');
+document.getElementById('screens').innerHTML = strip(SHOTS);
+document.getElementById('settings-screens').innerHTML = strip([
+  ['settings', 'light', 'Settings', 'Root: four groups and About'],
+  ['privacy', 'light', 'Privacy & security', 'Tip, then categories of switches'],
+  ['general', 'light', 'General', 'Theme applies instantly'],
+  ['search', 'light', 'Search', 'Engines are a sample list'],
+  ['about', 'light', 'About DRFT', 'Independence stated plainly'],
+  ['settings', 'dark', 'Settings', 'Dark theme'],
+  ['privacy', 'dark', 'Privacy & security', 'Dark theme'],
+  ['general', 'dark', 'General', 'Dark theme'],
+]);
+</script>
+</body>
+</html>

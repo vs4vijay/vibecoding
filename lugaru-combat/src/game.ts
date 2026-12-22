@@ -18,7 +18,7 @@ import {
 } from './combat/stateMachine';
 import { isSpecialMove } from './combat/bodymoves';
 import { applyHit, applyLethalState, forwardXZ } from './combat/hitdetect';
-import { ScoreLedger } from './combat/scoring';
+import { ScoreLedger, type ScoreEventRecord } from './combat/scoring';
 import { throwKnife } from './combat/weaponsLogic';
 import {
   CONTEXT_CROUCH_PICKUP_MS,
@@ -34,8 +34,10 @@ import {
   PICKUP_REACH_M,
   RUN_STANCE_SPEED,
   THROWN_KNIFE_SPEED_MPS,
+  COMBO_CHAIN_POINTS,
 } from './data/tuning';
 import { WEAPONS } from './data/weapons';
+import { SCORE_EVENT_LOG_CAP } from './data/hud';
 import { heightAt } from './world/terrain';
 import { PhysicsWorld } from './world/physics';
 import { WindSystem } from './world/wind';
@@ -52,11 +54,17 @@ import { spawnRagdoll, cullSettledRagdolls, type RagdollHandle } from './actors/
 
 import type { Difficulty } from './types';
 import { WAVES } from './data/waves';
-import { MenuOverlay, type MenuChoice } from './ui/menu';
+import { MenuOverlay, type MenuCallbacks, type MenuShowConfig } from './ui/menu';
+import { MenuModel } from './ui/menuModel';
+import { ensureUIChrome } from './ui/dom';
 import { Tutorial, type TutorialEvent } from './ui/tutorial';
-import { ResultsOverlay } from './ui/results';
-import { PauseOverlay } from './ui/pause';
-import { loadBests, saveBest } from './ui/persistence';
+import { ResultsOverlay, type ResultsCallbacks } from './ui/results';
+import { DeathOverlay, type DeathCallbacks } from './ui/death';
+import { PauseOverlay, type PauseCallbacks } from './ui/pause';
+import { HudOverlay, writeHudData, type HudRawInput, type HudSnapshot } from './ui/hud';
+import { PopupLayer, type PopupProjectFn, type PopupProjectOut } from './ui/popups';
+import { SfxController } from './ui/sfx';
+import { loadBests, saveBest, loadUiPrefs, saveUiPrefs, type UiPrefs } from './ui/persistence';
 
 // ---------------------------------------------------------------------------
 // MoveId → CLIPS key
@@ -138,6 +146,18 @@ function removeEnemyActor(scene: THREE.Scene, actor: EnemyActor): void {
 }
 
 // ---------------------------------------------------------------------------
+// Score popup pairing types
+// ---------------------------------------------------------------------------
+
+/** One drained score record paired with its world anchor [D5]. */
+interface ScorePopupEvent {
+  record: ScoreEventRecord;
+  x: number;
+  y: number;
+  z: number;
+}
+
+// ---------------------------------------------------------------------------
 // Game mode state machine
 // ---------------------------------------------------------------------------
 
@@ -172,7 +192,157 @@ export class Game {
   private readonly playerSim: FighterSim;
   private readonly playerRig: Rig;
   private readonly playerCtrl: CharacterController;
-  private readonly ledger = new ScoreLedger();
+  /**
+   * The live score sink for the player's awards [D4]. Reassigned (not just
+   * swapped into the sim) in startArena so every reader — registerComboHit,
+   * comboState, results, persistence — sees the same run's ledger; the sim
+   * only holds a reference injected via setScoreLedger.
+   */
+  private ledger = new ScoreLedger();
+  /**
+   * Sim-time accumulator [D4]: advanced by the fixed step delta inside
+   * simStep — a pure counter, never wall clock — so registerComboHit and
+   * the HUD's comboState()/combo-bar calls (batches 4–5, via the simNowMs
+   * getter) share one deterministic clock. Runs continuously across waves
+   * and restarts; the ledger's chain state itself restarts with startArena's
+   * fresh ScoreLedger.
+   */
+  private simNowMsAcc = 0;
+  /** Read-only sim-time clock for render-path consumers [D4]. */
+  get simNowMs(): number {
+    return this.simNowMsAcc;
+  }
+  /**
+   * Score events drained from the ledger, pending render-path consumption
+   * [D4]. Double-buffer swap via drainScoreEvents(): simStep fills one
+   * array per step, tick() drains it — zero steady-state allocation.
+   */
+  private scoreEvents: ScoreEventRecord[] = [];
+  private scoreEventsSpare: ScoreEventRecord[] = [];
+  /** Total ledger events drained into the queue this run (F3 overlay). */
+  private scoreEventsDrainedTotal = 0;
+
+  // --- Score popups [D5] -----------------------------------------------------
+  // Pairing mechanism: ledger records reach tick() via scoreEvents; popups
+  // additionally need a world anchor per record. landHit pushes one anchor
+  // ring slot per PLAYER strike BEFORE the strike's ledger appends (named
+  // bonuses fire inside applySpecialStrike/applyHit, then the combo hit —
+  // so slot order == record order); the knife bridge pushes one per thrown-
+  // knife impact. The end-of-step drain walk pairs FIFO:
+  // - a 'combo' record consumes the front slot (it terminates the strike
+  //   group),
+  // - a 'named' record PEEKS the front slot when it belongs to a strike
+  //   group (expectsCombo) and CONSUMES it when it is a knife impact's
+  //   single NINJA_THROW record (expectsCombo = false),
+  // - a named record with no slot fired outside any hit context (REVERSAL /
+  //   REVERSAL_KO / STEALTH_KILL fire inside sim.update) and anchors at the
+  //   player's position — all of those happen in melee contact, so the
+  //   exchange still reads correctly.
+  // Whiffed strikes / non-fatal knife impacts invalidate their (tail) slot;
+  // the walk skips dead slots. Ring capacity mirrors SCORE_EVENT_LOG_CAP
+  // (the ledger's own drop-oldest bound) so neither side of the pairing can
+  // overtake the other; overflow on either side drops the oldest likewise.
+  private readonly anchorRingX = new Float64Array(SCORE_EVENT_LOG_CAP);
+  private readonly anchorRingY = new Float64Array(SCORE_EVENT_LOG_CAP);
+  private readonly anchorRingZ = new Float64Array(SCORE_EVENT_LOG_CAP);
+  /** 1 = strike group (a combo record will consume it); 0 = single named. */
+  private readonly anchorRingCombo = new Uint8Array(SCORE_EVENT_LOG_CAP);
+  private readonly anchorRingValid = new Uint8Array(SCORE_EVENT_LOG_CAP);
+  private anchorHead = 0;
+  private anchorCount = 0;
+  /** Preallocated pairing-output objects (never reallocated, wrapped). */
+  private readonly popupEventPool: ScorePopupEvent[] = [];
+  private popupEventPoolNext = 0;
+  /** Paired events pending render-path consumption (swap-buffer drain). */
+  private popupEvents: ScorePopupEvent[] = [];
+  private popupEventsSpare: ScorePopupEvent[] = [];
+  /** World-anchored score popup layer [D5] — render path only. */
+  private readonly popups: PopupLayer;
+  /** Projection scratch for the popup layer (render path, no allocation). */
+  private readonly popupProjectVec = new THREE.Vector3();
+  private readonly projectPopup: PopupProjectFn = (
+    x: number,
+    y: number,
+    z: number,
+    out: PopupProjectOut,
+  ): void => {
+    const v = this.popupProjectVec.set(x, y, z);
+    v.applyMatrix4(this.camera3d.matrixWorldInverse);
+    if (v.z > -0.05) {
+      out.visible = false;
+      return;
+    }
+    v.applyMatrix4(this.camera3d.projectionMatrix);
+    out.x = (v.x * 0.5 + 0.5) * window.innerWidth;
+    out.y = (0.5 - v.y * 0.5) * window.innerHeight;
+    out.visible = true;
+  };
+
+  // --- Combat HUD [D3] ---
+  private readonly hud: HudOverlay;
+  /**
+   * Preallocated snapshot + raw-input objects mutated every rendered frame
+   * in syncHud() — the render path never allocates for the HUD in steady
+   * state (strings build only when a displayed value changes; the overlay
+   * diffs before writing).
+   */
+  private readonly hudRaw: HudRawInput = {
+    hp: 0,
+    maxHp: 1,
+    waveIndex: -1,
+    wavesTotal: 0,
+    enemiesTotal: 0,
+    enemiesDowned: 0,
+    score: 0,
+    comboActive: false,
+    comboHits: 0,
+    comboTier: 0,
+    comboWindowRemainingMs: 0,
+    weapon: null,
+    durability: null,
+    weaponMaxDurability: null,
+    runMs: 0,
+    visible: false,
+    dim: false,
+  };
+  private readonly hudSnapshot: HudSnapshot = {
+    visible: false,
+    dim: false,
+    hpFraction: 0,
+    lowHp: false,
+    showWave: false,
+    waveNumber: 0,
+    wavesTotal: 0,
+    enemiesAlive: 0,
+    score: 0,
+    comboActive: false,
+    comboHits: 0,
+    comboTier: 0,
+    comboWindowRemainingMs: 0,
+    comboWindowTotalMs: 0,
+    weapon: null,
+    durability: null,
+    weaponMaxDurability: null,
+    runMs: 0,
+  };
+
+  // --- SFX [D7; audio-feedback spec] -----------------------------------------
+  /**
+   * Procedural sound layer — render-path ONLY. simStep never calls it:
+   * combat signals reach it as drained score events (tick) or as edge flags
+   * written by landHit, read here. Muted state initializes from persisted
+   * prefs (reload starts muted); the AudioContext is created lazily on the
+   * first user gesture inside the controller.
+   */
+  private readonly sfx = new SfxController();
+  /** landHit → tick: the player took a landed hit (hurt thud). One-shot. */
+  private playerHurtSfxPending = false;
+  /** Last downed-fighter count (enemies + tutorial actors) for KO edges. */
+  private lastKoCount = 0;
+  /** Player KO rising-edge latch for the KO sting. */
+  private playerKoSfxSeen = false;
+  /** Shared banner element visibility, for the banner-sound rising edge. */
+  private bannerWasVisible = false;
 
   private readonly simLoop: FixedLoop;
   private readonly timescale: Timescale;
@@ -193,6 +363,8 @@ export class Game {
   private keyHandler: ((e: KeyboardEvent) => void) | null = null;
   private blurHandler: (() => void) | null = null;
   private pointerLockHandler: (() => void) | null = null;
+  /** Delegated overlay-button hover handler (SFX [D7]) — see constructor. */
+  private uiHoverHandler: ((e: PointerEvent) => void) | null = null;
 
   private lastMs = 0;
   private running = false;
@@ -210,6 +382,15 @@ export class Game {
   private waveState: 'spawning' | 'fighting' | 'cleared' = 'spawning';
   private clearedTimerMs = 0;
   private runElapsedMs = 0;
+  /**
+   * Deaths on the CURRENT wave, shown by the death overlay as
+   * "Wave N — Attempt M" [endgame-screens spec]. Incremented in
+   * handlePlayerDeath (so the count includes the death being reported),
+   * reset when a NEW wave or run starts — deliberately NOT on the R-retry
+   * of the same wave, so retries climb (die on wave 2 three times →
+   * "Attempt 3").
+   */
+  private waveAttempts = 0;
   private drops: WeaponDrops | null = null;
 
   // --- Tutorial ---
@@ -217,6 +398,13 @@ export class Game {
   private tutorialEvents: TutorialEvent[] = [];
   private lastPlayerPhase = 'idle';
   private prevPlayerWeapon: string | null = null;
+  /**
+   * Set when the tutorial run ends (completed OR skipped) so the next
+   * startArena() shows the "Tutorial complete" banner over wave 1
+   * [tutorial-guidance spec: Completion handoff]. The spec names the
+   * banner text for both paths, so skip shows the same text.
+   */
+  private tutorialHandoffPending = false;
 
   // --- Death state ---
   private deathState: 'none' | 'slowmo' | 'dead' = 'none';
@@ -224,11 +412,21 @@ export class Game {
   private playerKoHandled = false;
 
   // --- UI overlays ---
+  /**
+   * Menu selection state machine [D6] — pure module. One instance for the
+   * Game's lifetime: seeded from stored prefs at boot, updated on every
+   * menu selection, so in-session picks survive menu hides AND the most
+   * recent session's picks are preselected after a reload. START launches
+   * from this model — menu clicks never do.
+   */
+  private readonly menuModel: MenuModel;
+  /** Persisted UI prefs (mute flag + last selection), written on change. */
+  private uiPrefs: UiPrefs;
   private readonly menuOverlay: MenuOverlay;
   private readonly tutorialOverlay: Tutorial;
   private readonly resultsOverlay: ResultsOverlay;
   private readonly pauseOverlay: PauseOverlay;
-  private readonly deathOverlay: HTMLDivElement;
+  private readonly deathOverlay: DeathOverlay;
   private readonly vignetteOverlay: HTMLDivElement;
   private lastSatStr = '';
   private readonly clearedBanner: HTMLDivElement;
@@ -331,23 +529,55 @@ export class Game {
 
     // --- UI overlays ---
     const uiRoot = document.getElementById('ui-root')!;
+    // Cinematic chrome [aaa-ui-polish D2] — created ONCE here at UI boot,
+    // before every other UI layer, so DOM order mirrors z-order (chrome 4
+    // < popups 5 < HUD 6 < overlays 10). Static forever afterwards: the
+    // guarded singleton in dom.ts can never duplicate it.
+    ensureUIChrome(uiRoot);
+    // Menu prefs [D6]: last selection seeds the model (invalid values are
+    // rejected defensively inside MenuModel), mute flag feeds show().
+    this.uiPrefs = loadUiPrefs();
+    // SFX [D7; audio-feedback spec]: initialize muted from persisted prefs
+    // (a reload starts muted when persisted muted), then arm the one-time
+    // gesture listener that lazily creates the AudioContext.
+    this.sfx.setMuted(this.uiPrefs.muted);
+    this.sfx.initGestureListener(window);
+    this.menuModel = new MenuModel({
+      mode: this.uiPrefs.lastMode,
+      difficulty: this.uiPrefs.lastDifficulty,
+    });
     this.menuOverlay = new MenuOverlay(uiRoot);
     this.tutorialOverlay = new Tutorial();
     this.tutorialOverlay.hide();
+    // Step-success sting [design D7 names the 'stepSuccess' patch].
+    this.tutorialOverlay.onStepSuccess = () => {
+      this.sfx.stepSuccess();
+    };
     this.resultsOverlay = new ResultsOverlay(uiRoot);
     this.pauseOverlay = new PauseOverlay(uiRoot);
+    // Combat HUD [D3] — z-index below the overlays, pointer-events none.
+    this.hud = new HudOverlay(uiRoot);
+    // World-anchored score popups [D5] — pooled layer, sibling of the HUD
+    // root, z 5 (above canvas, below HUD chrome and overlays).
+    this.popups = new PopupLayer(uiRoot);
 
-    this.deathOverlay = document.createElement('div');
-    this.deathOverlay.className = 'lg-overlay lg-backdrop hidden';
-    const deathText = document.createElement('div');
-    deathText.className = 'lg-death';
-    deathText.textContent = 'You died';
-    this.deathOverlay.appendChild(deathText);
-    const deathHint = document.createElement('div');
-    deathHint.className = 'lg-hint';
-    deathHint.textContent = 'R — restart wave  |  Esc — menu';
-    this.deathOverlay.appendChild(deathHint);
-    uiRoot.appendChild(this.deathOverlay);
+    // Death overlay [D9] — extracted to ui/death.ts; R/Esc stay on this
+    // class's global key handler, the buttons forward the same intents.
+    this.deathOverlay = new DeathOverlay(uiRoot);
+
+    // Hover SFX [audio-feedback spec: UI interaction sounds] — one delegated
+    // pointerover listener on the persistent ui-root covers every overlay's
+    // buttons (overlays rebuild their DOM on show()); the related-target
+    // check fires once per button ENTRY, and sfx throttles the repeats.
+    this.uiHoverHandler = (e: PointerEvent): void => {
+      const target = e.target;
+      if (!(target instanceof Element)) return;
+      const button = target.closest('button');
+      if (button === null) return;
+      if (e.relatedTarget instanceof Node && button.contains(e.relatedTarget)) return;
+      this.sfx.hover();
+    };
+    uiRoot.addEventListener('pointerover', this.uiHoverHandler);
 
     // Damage vignette — radial gradient darkening + desaturation [spec §3.4].
     this.vignetteOverlay = document.createElement('div');
@@ -438,6 +668,12 @@ export class Game {
       document.removeEventListener('pointerlockchange', this.pointerLockHandler);
       this.pointerLockHandler = null;
     }
+    if (this.uiHoverHandler) {
+      const uiRoot = document.getElementById('ui-root');
+      uiRoot?.removeEventListener('pointerover', this.uiHoverHandler);
+      this.uiHoverHandler = null;
+    }
+    this.sfx.dispose();
     this.input.detach();
     this.fx.dispose();
     this.bloodDecals.dispose();
@@ -459,26 +695,59 @@ export class Game {
       this.suspendedMode = this.mode;
     }
     this.mode = m;
+    // Single owner of the paused flag [D9]: true exactly while the mode is
+    // 'paused'. Previously only resume() cleared it, so leaving the overlay
+    // via RESTART/MENU kept the sim frozen after the next start.
+    this.paused = m === 'paused';
     switch (m) {
-      case 'menu':
-        this.menuOverlay.show((choice) => {
-          this.difficulty = choice.difficulty;
-          if (choice.mode === 'tutorial') this.startTutorial();
-          else this.startArena();
-        });
+      case 'menu': {
+        // Explicit-start flow [D6; menu-flow spec]: the overlay only
+        // forwards selection intents (each persisted immediately), and
+        // START launches from the model. Bests are re-read on every show —
+        // a finished run may have updated them.
+        const menuShow: MenuShowConfig = {
+          selection: this.menuModel.getSelection(),
+          bests: loadBests(),
+          muted: this.uiPrefs.muted,
+        };
+        const menuCallbacks: MenuCallbacks = {
+          onSelectMode: (mode) => {
+            this.sfx.click();
+            this.menuModel.selectMode(mode);
+            this.saveSelectionPrefs();
+          },
+          onSelectDifficulty: (difficulty) => {
+            this.sfx.click();
+            this.menuModel.selectDifficulty(difficulty);
+            this.saveSelectionPrefs();
+          },
+          onStart: () => {
+            this.sfx.click();
+            this.startSelectedMode();
+          },
+          // Mute flips FIRST (persisting + the live sfx state), then the
+          // click — audible only when this gesture UNMUTES [D7].
+          onToggleMute: (muted) => {
+            this.setUiMuted(muted);
+            this.sfx.click();
+          },
+        };
+        this.menuOverlay.show(menuShow, menuCallbacks);
         this.tutorialOverlay.hide();
         this.resultsOverlay.hide();
         this.pauseOverlay.hide();
-        this.deathOverlay.classList.add('hidden');
+        this.deathOverlay.hide();
         this.clearedBanner.classList.add('hidden');
         this.markerMesh.visible = false;
+        this.popups.clear();
         this.clearAllActors();
         break;
+      }
       case 'tutorial':
         this.menuOverlay.hide();
         this.resultsOverlay.hide();
         this.pauseOverlay.hide();
-        this.deathOverlay.classList.add('hidden');
+        this.deathOverlay.hide();
         this.clearedBanner.classList.add('hidden');
         break;
       case 'arena':
@@ -486,23 +755,44 @@ export class Game {
         this.tutorialOverlay.hide();
         this.resultsOverlay.hide();
         this.pauseOverlay.hide();
-        this.deathOverlay.classList.add('hidden');
+        this.deathOverlay.hide();
         break;
       case 'results':
         this.menuOverlay.hide();
         this.tutorialOverlay.hide();
         this.pauseOverlay.hide();
-        this.deathOverlay.classList.add('hidden');
+        this.deathOverlay.hide();
         this.clearedBanner.classList.add('hidden');
         this.markerMesh.visible = false;
+        this.popups.clear();
         break;
-      case 'paused':
-        this.pauseOverlay.show(
-          () => this.resume(),
-          () => { this.exitPointerLock(); this.startArena(); },
-          () => { this.exitPointerLock(); this.setMode('menu'); },
-        );
+      case 'paused': {
+        // Mute state re-read per show so the chip mirrors current prefs;
+        // onToggleMute shares setUiMuted with the menu [D9, task 7.1].
+        const pauseCallbacks: PauseCallbacks = {
+          onResume: () => {
+            this.sfx.click();
+            this.resume();
+          },
+          onRestart: () => {
+            this.sfx.click();
+            this.exitPointerLock();
+            this.startArena();
+          },
+          onMenu: () => {
+            this.sfx.click();
+            this.exitPointerLock();
+            this.setMode('menu');
+          },
+          // Mute-first ordering — see the menu callbacks above.
+          onToggleMute: (muted) => {
+            this.setUiMuted(muted);
+            this.sfx.click();
+          },
+        };
+        this.pauseOverlay.show({ muted: this.uiPrefs.muted }, pauseCallbacks);
         break;
+      }
       case 'dead':
         break;
     }
@@ -510,12 +800,13 @@ export class Game {
 
   private resume(): void {
     if (this.mode !== 'paused') return;
-    this.paused = false;
     this.pauseOverlay.hide();
-    // Return to the mode we suspended (arena or tutorial).
+    // Return to the mode we suspended (arena or tutorial). setMode clears
+    // the paused flag (single owner — see setMode).
     const resumeMode = this.suspendedMode;
     this.suspendedMode = 'menu';
     if (resumeMode === 'tutorial' && this.tutorialOverlay.done) {
+      this.tutorialHandoffPending = true;
       this.startArena();
     } else {
       this.setMode(resumeMode);
@@ -531,18 +822,67 @@ export class Game {
   }
 
   // -------------------------------------------------------------------------
+  // Menu flow [D6; menu-flow spec]
+  // -------------------------------------------------------------------------
+
+  /** Menu selection changed → persist it so the next show/session preselects. */
+  private saveSelectionPrefs(): void {
+    const sel = this.menuModel.getSelection();
+    this.uiPrefs.lastMode = sel.mode;
+    this.uiPrefs.lastDifficulty = sel.difficulty;
+    saveUiPrefs(this.uiPrefs);
+  }
+
+  /**
+   * Mute toggle flipped on the menu or pause overlay — persists the flag
+   * AND flips the live SFX layer [D7; audio-feedback spec: mute toggle].
+   * Callers play their click AFTER this, so a mute toggle's own click is
+   * audible only when it UNMUTES — while muted zero audio is ever scheduled.
+   */
+  private setUiMuted(muted: boolean): void {
+    this.uiPrefs.muted = muted;
+    saveUiPrefs(this.uiPrefs);
+    this.sfx.setMuted(muted);
+  }
+
+  /** START activated — the only path that launches from the menu [D6]. */
+  private startSelectedMode(): void {
+    const sel = this.menuModel.getSelection();
+    this.difficulty = sel.difficulty;
+    if (sel.mode === 'tutorial') this.startTutorial();
+    else this.startArena();
+  }
+
+  // -------------------------------------------------------------------------
   // Arena start / wave management
   // -------------------------------------------------------------------------
 
   private startArena(): void {
     this.exitPointerLock();
     this.waveIndex = 0;
+    this.waveAttempts = 0;
     this.runElapsedMs = 0;
     this.deathState = 'none';
     this.deathTimerMs = 0;
     this.playerKoHandled = false;
     this.clearedBanner.classList.add('hidden');
-    this.playerSim.setScoreLedger(new ScoreLedger());
+    // Fresh ledger per arena run — assigned here (not only injected into the
+    // sim) so this.ledger stays THE live sink [D4]; drop stale popups events.
+    this.ledger = new ScoreLedger();
+    this.playerSim.setScoreLedger(this.ledger);
+    this.scoreEvents.length = 0;
+    this.scoreEventsSpare.length = 0;
+    this.scoreEventsDrainedTotal = 0;
+    // Fresh SFX edge state for the new run (stale KO counts must not sting).
+    this.playerHurtSfxPending = false;
+    this.lastKoCount = 0;
+    this.playerKoSfxSeen = false;
+    // Fresh pairing state for the popup layer [D5] — stale anchors must not
+    // survive into the new run, and on-screen popups die with the run.
+    this.anchorHead = 0;
+    this.anchorCount = 0;
+    this.anchorRingValid.fill(0);
+    this.popups.clear();
     this.resetPlayer();
     this.clearAllActors();
     this.canvas.style.filter = '';
@@ -551,6 +891,17 @@ export class Game {
     if (this.drops) spawnPickups(this.drops);
     this.startWave(0);
     this.setMode('arena');
+    // Tutorial handoff banner [tutorial-guidance spec: Completion handoff]:
+    // completing or skipping flows into arena wave 1 with a "Tutorial
+    // complete" banner — same wave-banner element, text set at show time.
+    // Spec names the text for both paths, so skip shows it too.
+    if (this.tutorialHandoffPending) {
+      this.tutorialHandoffPending = false;
+      this.clearedBanner.textContent = 'Tutorial complete';
+      this.clearedBanner.classList.remove('hidden');
+    } else {
+      this.clearedBanner.classList.add('hidden');
+    }
   }
 
   private startWave(index: number): void {
@@ -592,24 +943,75 @@ export class Game {
     if (this.waveIndex >= WAVES.length) {
       this.showResults();
     } else {
+      // New wave → fresh attempt count (R-retries of the SAME wave do not
+      // reset it — see waveAttempts) [endgame-screens spec].
+      this.waveAttempts = 0;
       this.startWave(this.waveIndex);
     }
   }
 
   private showResults(): void {
-    saveBest(this.difficulty, this.ledger.total());
+    const total = this.ledger.total();
+    // Read the PREVIOUS best BEFORE saving so the overlay can tell a NEW
+    // BEST from a shortfall [endgame-screens spec]. saveBest keeps its own
+    // only-overwrite-on-improve rule — key/format/behavior unchanged; only
+    // this read moved ahead of the write.
+    const previousBest = loadBests()?.[this.difficulty] ?? null;
+    saveBest(this.difficulty, total);
+    // Results mode first: exiting the pointer lock while still in 'arena'
+    // would trip the pointer-lock auto-pause. Retry focus lands in show()
+    // and re-asserts from onPointerLockChange once the unlock settles [D9].
+    this.setMode('results');
+    this.exitPointerLock();
     this.resultsOverlay.show(
       {
-        total: this.ledger.total(),
+        total,
         breakdown: this.ledger.breakdown(),
         elapsedMs: this.runElapsedMs,
-        bests: loadBests(),
+        previousBest,
         difficulty: this.difficulty,
       },
-      () => { this.exitPointerLock(); this.startArena(); },
-      () => { this.exitPointerLock(); this.setMode('menu'); },
+      this.resultsCallbacks(),
     );
-    this.setMode('results');
+  }
+
+  /** Results overlay intents — Retry restarts the same mode + difficulty. */
+  private resultsCallbacks(): ResultsCallbacks {
+    return {
+      onRetry: () => {
+        this.sfx.click();
+        this.exitPointerLock();
+        this.startArena();
+      },
+      onMenu: () => {
+        this.sfx.click();
+        this.exitPointerLock();
+        this.setMode('menu');
+      },
+      // NEW BEST celebration sting [audio-feedback spec: transition sounds].
+      // onShown stays unwired: the heartbeat gate (updateSfx) stops the loop
+      // on the mode change to 'results' already.
+      onNewBest: () => this.sfx.newBest(),
+    };
+  }
+
+  /** Death overlay intents — same semantics as the R / Esc keys. */
+  private deathCallbacks(): DeathCallbacks {
+    return {
+      onRetry: () => {
+        this.sfx.click();
+        if (this.mode === 'tutorial') this.startTutorial();
+        else {
+          this.resetPlayer();
+          this.startWave(this.waveIndex);
+        }
+      },
+      onMenu: () => {
+        this.sfx.click();
+        this.exitPointerLock();
+        this.setMode('menu');
+      },
+    };
   }
 
   // -------------------------------------------------------------------------
@@ -620,6 +1022,13 @@ export class Game {
     this.exitPointerLock();
     this.resetPlayer();
     this.clearAllActors();
+    this.popups.clear();
+    // Fresh attempt count for this tutorial session (deaths report it).
+    this.waveAttempts = 0;
+    // Fresh run state so the HUD timer starts at 00:00 (results still read
+    // the arena-only counter, which startArena resets again).
+    this.runElapsedMs = 0;
+    this.waveState = 'spawning';
     this.tutorialEvents = [];
     this.lastPlayerPhase = 'idle';
     this.prevPlayerWeapon = null;
@@ -678,6 +1087,9 @@ export class Game {
     if (this.deathState !== 'none') return;
     this.deathState = 'slowmo';
     this.deathTimerMs = 0;
+    // Count this death before the overlay appears (2s later, at the end of
+    // the slow-mo) so the context line includes it [endgame-screens spec].
+    this.waveAttempts++;
     this.timescale.slowmo(KO_SLOWMO_SCALE, KO_SLOWMO_MS);
     if (this.physics) {
       this.playerRagdoll = spawnRagdoll(this.physics, this.playerRig, {
@@ -718,7 +1130,11 @@ export class Game {
     this.playerKoHandled = false;
     this.deathState = 'none';
     this.deathTimerMs = 0;
-    this.deathOverlay.classList.add('hidden');
+    // A pending hurt-thud from the fatal blow must not thud on the retry.
+    this.playerHurtSfxPending = false;
+    this.deathOverlay.hide();
+    // A stale handoff/wave banner must not survive a reset (R-restart path).
+    this.clearedBanner.classList.add('hidden');
     this.lastPlayerMoveId = undefined;
     this.lastPlayerPhase = 'idle';
     this.prevPlayerWeapon = null;
@@ -740,8 +1156,7 @@ export class Game {
           this.tutorialOverlay.skipAll(); // ESC skips all tutorial steps
         } else {
           this.exitPointerLock();
-          this.paused = true;
-          this.setMode('paused');
+          this.setMode('paused'); // setMode owns the paused flag [D9]
         }
       } else if (this.mode === 'paused') {
         this.resume();
@@ -762,15 +1177,24 @@ export class Game {
   private onBlur(): void {
     if ((this.mode === 'arena' || this.mode === 'tutorial') && !this.paused && this.deathState === 'none') {
       this.exitPointerLock();
-      this.paused = true;
       this.setMode('paused');
     }
   }
 
   private onPointerLockChange(): void {
     if (!this.input.isLocked && (this.mode === 'arena' || this.mode === 'tutorial') && !this.paused && this.deathState === 'none') {
-      this.paused = true;
       this.setMode('paused');
+    } else if (this.mode === 'paused' && !this.input.isLocked) {
+      // The Esc/blur-initiated unlock settled after the overlay opened —
+      // claim Resume focus now that the pointer is actually unlocked [D9].
+      this.pauseOverlay.focusResume();
+    } else if (this.deathState === 'dead') {
+      // Unlock initiated at the death overlay's show() settled — claim
+      // Retry focus [D9; endgame-screens spec].
+      this.deathOverlay.focusRetry();
+    } else if (this.mode === 'results') {
+      // Same for the results Retry [D9; endgame-screens spec].
+      this.resultsOverlay.focusRetry();
     }
   }
 
@@ -805,7 +1229,15 @@ export class Game {
       for (const ev of knifeEvents) {
         if (ev.type === 'hit' && ev.targetId !== undefined) {
           const victim = this.world.fighters.find((f) => f.id === ev.targetId);
-          if (victim) this.playerSim.applyThrownKnifeImpact(victim, this.playerSim.state);
+          if (victim) {
+            // Anchor the NINJA_THROW award this impact may append at the
+            // victim [D5]. A non-fatal impact appends nothing — its slot is
+            // invalidated (invalidation is synchronous with the push, so
+            // dead slots only ever sit ahead of later pushes at the tail).
+            this.pushStrikeAnchor(victim.pos, false);
+            const outcome = this.playerSim.applyThrownKnifeImpact(victim, this.playerSim.state);
+            if (outcome === null || !outcome.fatal) this.invalidateStrikeAnchor();
+          }
         } else if (ev.type === 'rest' && ev.at) {
           this.drops?.spawnDrop('knife', ev.at);
         }
@@ -814,12 +1246,21 @@ export class Game {
 
     this.fx.update(realDtMs * scale);
 
-    // Death slow-mo → "You died" overlay.
+    // Death slow-mo → "You died" overlay [D9].
     if (this.deathState === 'slowmo') {
       this.deathTimerMs += realDtMs;
       if (this.deathTimerMs >= DEATH_SLOWMO_MS) {
         this.deathState = 'dead';
-        this.deathOverlay.classList.remove('hidden');
+        // Free the pointer so Retry is reachable/focusable; deathState is
+        // no longer 'none', so the unlock cannot trip the auto-pause.
+        this.exitPointerLock();
+        this.deathOverlay.show(
+          {
+            waveNumber: this.mode === 'tutorial' ? null : this.waveIndex + 1,
+            attempt: this.waveAttempts,
+          },
+          this.deathCallbacks(),
+        );
       }
     }
 
@@ -831,7 +1272,11 @@ export class Game {
       }
     }
 
-    if (this.mode === 'arena' && !this.paused && this.deathState === 'none' && this.waveState !== 'cleared') {
+    // Run timer [combat-hud spec]: accumulates only while a run is active,
+    // unpaused, and the player is alive — frozen during pause, death, and
+    // results. Same source the results overlay reads (elapsedMs), so HUD
+    // and results always agree.
+    if ((this.mode === 'arena' || this.mode === 'tutorial') && !this.paused && this.deathState === 'none' && this.waveState !== 'cleared') {
       this.runElapsedMs += realDtMs;
     }
 
@@ -876,7 +1321,23 @@ export class Game {
     // Ragdoll culling — oldest settled beyond cap removed [Task 20].
     cullSettledRagdolls(this.ragdolls, MAX_RAGDOLLS);
 
+    this.consumeScorePopups();
+
+    // Combat HUD sync [D3] — render path only, once per rendered frame.
+    this.syncHud();
+
+    // SFX [D7; audio-feedback spec] — render-path consumption of sim-produced
+    // signals (drained score events, hurt/KO edges, banner visibility, HUD
+    // lowHp). Never called from simStep; runs every frame so the heartbeat
+    // loop also stops on menu/results/death transitions.
+    this.updateSfx();
+
     this.updateRender(realDtMs * scale);
+    // Score popups [D5]: project against the CURRENT frame camera, so this
+    // runs after updateRender's chase-cam update and before the draw.
+    // Aging uses the scaled frame delta (slow-mo stretches popups too) and
+    // freezes while paused/dead — matching the HUD run-timer contract.
+    this.updatePopups(realDtMs * scale);
     this.debug?.frame(realDtMs);
     this.sceneBundle.renderer.render(this.sceneBundle.scene, this.camera3d);
   }
@@ -886,6 +1347,9 @@ export class Game {
   // -------------------------------------------------------------------------
 
   private simStep(dtMs: number): void {
+    // Sim-time clock [D4]: pure accumulator on the fixed step — the only
+    // clock combo registration (landHit) and comboState() readers use.
+    this.simNowMsAcc += dtMs;
     const playerVy = this.playerSim.state.velY;
     const enemyVys = this.enemies.map((e) => e.sim.state.velY);
 
@@ -976,6 +1440,20 @@ export class Game {
       for (const hit of hits) this.landHit(hit, a.sim);
     }
 
+    // Drain ledger score events into the render-path queue [D4] — every
+    // step, after hit application, so a frame catching up several sim steps
+    // still observes every event. Records are ledger-allocated; only the
+    // array capacity here is reused (swap drained in tick()). Each record
+    // is ALSO paired with its strike anchor for the popup layer [D5] —
+    // field writes only, see the anchor-ring notes on the class fields.
+    const drainedScoreEvents = this.ledger.drainEvents();
+    for (let i = 0; i < drainedScoreEvents.length; i++) {
+      const ev: ScoreEventRecord = drainedScoreEvents[i];
+      this.scoreEvents.push(ev);
+      this.pairScoreEvent(ev);
+    }
+    this.scoreEventsDrainedTotal += drainedScoreEvents.length;
+
     this.updatePlayerPickup();
 
     this.prevPlayerPos.x = this.playerSim.state.pos.x;
@@ -1047,10 +1525,13 @@ export class Game {
       const result = this.tutorialOverlay.update(
         this.tutorialEvents,
         { x: this.playerSim.state.pos.x, z: this.playerSim.state.pos.z },
-        this.playerSim.state.weapon,
+        this.simNowMs, // sim-time accumulator drives the confirm beat [D10]
       );
       this.tutorialEvents = [];
       if (result.done || this.tutorialOverlay.done) {
+        // Completed or skipped → straight into arena wave 1 with the
+        // "Tutorial complete" banner [tutorial-guidance spec].
+        this.tutorialHandoffPending = true;
         this.startArena();
         return;
       }
@@ -1092,6 +1573,9 @@ export class Game {
   private showClearedBanner(): void {
     this.clearedTimerMs = 0;
     this.waveState = 'cleared';
+    // Text set at show time — the same element carries the "Tutorial
+    // complete" handoff banner earlier in the run.
+    this.clearedBanner.textContent = 'Wave cleared';
     this.clearedBanner.classList.remove('hidden');
   }
 
@@ -1171,6 +1655,7 @@ export class Game {
       `mode: ${this.mode} diff: ${this.difficulty}${this.godMode ? ' GOD' : ''}`,
       `wind: ${deg.toFixed(0)}deg str ${this.wind.strength.toFixed(2)}  wall: ${wallLine}`,
       `rev: ${this.playerSim.reversalStats.successes}/${this.playerSim.reversalStats.attempts}`,
+      `events: ${this.scoreEventsDrainedTotal} drained, ${this.scoreEvents.length} queued  simNow: ${(this.simNowMs / 1000).toFixed(1)}s`,
       `enemies: ${enemyLine}`,
     ].join('\n');
   }
@@ -1178,6 +1663,307 @@ export class Game {
   // -------------------------------------------------------------------------
   // Hit application
   // -------------------------------------------------------------------------
+
+  /**
+   * Render-path consumer API for drained score events [D4]: hands out every
+   * record the ledger appended since the previous call and recycles the
+   * buffer (double-buffer swap — zero steady-state allocation). Returns the
+   * FILLED buffer (the swap twin becomes the next fill target and starts
+   * empty) — the same contract as drainScorePopups(). Call once per tick();
+   * updateSfx() does exactly that (the records are ledger-allocated and
+   * only need to stay valid for the frame that consumes them).
+   */
+  drainScoreEvents(): readonly ScoreEventRecord[] {
+    const filled = this.scoreEvents;
+    this.scoreEvents = this.scoreEventsSpare;
+    this.scoreEventsSpare = filled;
+    // The buffer that becomes the next fill target starts empty — its old
+    // contents were handed out above.
+    this.scoreEvents.length = 0;
+    return filled;
+  }
+
+  /**
+   * Render-path consumer API for PAIRED score popup events [D5]: every
+   * record drainScoreEvents() hands out, together with the world anchor the
+   * drain walk associated it with (victim position, or the player's
+   * position for awards that fired outside any hit context). Double-buffer
+   * swap — zero steady-state allocation; unlike drainScoreEvents() (whose
+   * return value is unused — it drains for bounding only) this hands back
+   * the FILLED buffer. Call once per tick(); consumeScorePopups() does
+   * exactly that.
+   */
+  private drainScorePopups(): readonly ScorePopupEvent[] {
+    const filled = this.popupEvents;
+    this.popupEvents = this.popupEventsSpare;
+    this.popupEventsSpare = filled;
+    // The buffer that becomes the next fill target starts empty — its old
+    // contents were consumed by the previous frame's spawn loop.
+    this.popupEvents.length = 0;
+    return filled;
+  }
+
+  /**
+   * Spawn popups from the drained pair queue [D5]. Render path only — the
+   * popup layer owns all DOM concerns; this just forwards scalars.
+   */
+  private consumeScorePopups(): void {
+    const events = this.drainScorePopups();
+    for (let i = 0; i < events.length; i++) {
+      const e = events[i];
+      const rec = e.record;
+      this.popups.spawn(rec.label, rec.points, rec.kind, rec.hits ?? 0, e.x, e.y, e.z);
+    }
+  }
+
+  /**
+   * Age + project the popup layer for one rendered frame [D5]. Refreshes
+   * the camera's world matrices first so projection reads THIS frame's
+   * pose (renderer.render() otherwise leaves last frame's inverse in
+   * matrixWorldInverse). dtMs is forced to 0 outside an active run so
+   * popups freeze under pause/death like the HUD run timer.
+   */
+  private updatePopups(dtMs: number): void {
+    const aging =
+      (this.mode === 'arena' || this.mode === 'tutorial') &&
+      !this.paused &&
+      this.deathState !== 'dead';
+    this.camera3d.updateMatrixWorld();
+    this.camera3d.matrixWorldInverse.copy(this.camera3d.matrixWorld).invert();
+    this.popups.update(aging ? dtMs : 0, this.projectPopup);
+  }
+
+  // -------------------------------------------------------------------------
+  // SFX consumption [D7; audio-feedback spec] — render path ONLY
+  // -------------------------------------------------------------------------
+
+  /**
+   * Drive the sound layer from sim-produced signals, consumed here on the
+   * render path (simStep never calls sfx):
+   *  - combo records drained from the ledger → hit tick (pitch = combo tier),
+   *  - the landHit hurt flag → low thud,
+   *  - rising edges of downed-fighter counts and the player KO → KO sting
+   *    (plain KOs append no ledger record, so phase-count edges are the
+   *    reliable signal),
+   *  - the shared banner element's visibility edge → banner whoosh (covers
+   *    both "Wave cleared" and the "Tutorial complete" handoff),
+   *  - the HUD snapshot's lowHp flag → heartbeat loop, stopped when health
+   *    recovers or on death/results/menu/pause.
+   */
+  private updateSfx(): void {
+    // Landed player strikes: every one appends a 'combo' record carrying the
+    // chain length AFTER the hit; the tier indexes COMBO_CHAIN_POINTS exactly
+    // like comboState().tier does (hits 1..5 → tiers 0..4).
+    const events = this.drainScoreEvents();
+    for (let i = 0; i < events.length; i++) {
+      const rec = events[i];
+      if (rec.kind === 'combo' && rec.hits !== undefined) {
+        this.sfx.hitTick(Math.min(rec.hits, COMBO_CHAIN_POINTS.length) - 1);
+      }
+    }
+
+    // Player took a landed hit (flag set in landHit).
+    if (this.playerHurtSfxPending) {
+      this.playerHurtSfxPending = false;
+      this.sfx.hurtThud();
+    }
+
+    // KO sting on the downed-count rising edge (enemies + tutorial actors).
+    let koCount = 0;
+    for (let i = 0; i < this.enemies.length; i++) {
+      if (this.enemies[i].sim.state.phase.t === 'ko') koCount++;
+    }
+    for (let i = 0; i < this.tutorialActors.length; i++) {
+      if (this.tutorialActors[i].sim.state.phase.t === 'ko') koCount++;
+    }
+    if (koCount > this.lastKoCount) this.sfx.koSting();
+    this.lastKoCount = koCount;
+
+    // The player's own KO stings too (once, on the rising edge).
+    const playerKo = this.playerSim.state.phase.t === 'ko';
+    if (playerKo && !this.playerKoSfxSeen) this.sfx.koSting();
+    this.playerKoSfxSeen = playerKo;
+
+    // Banner sound: rising edge of the shared banner element's visibility.
+    const bannerVisible = !this.clearedBanner.classList.contains('hidden');
+    if (bannerVisible && !this.bannerWasVisible) this.sfx.banner();
+    this.bannerWasVisible = bannerVisible;
+
+    // Low-health heartbeat loop [audio-feedback spec]: start on the rising
+    // edge of lowHp while a live run is on, stop on recovery or when the run
+    // ends (death/results/menu/pause). start/stop are idempotent edges.
+    const heartbeatWanted =
+      (this.mode === 'arena' || this.mode === 'tutorial') &&
+      !this.paused &&
+      this.deathState === 'none' &&
+      !playerKo &&
+      this.hudSnapshot.lowHp;
+    if (heartbeatWanted) this.sfx.heartbeatStart();
+    else this.sfx.heartbeatStop();
+  }
+
+  // -------------------------------------------------------------------------
+  // Score popup anchor pairing [D5]
+  // -------------------------------------------------------------------------
+
+  /**
+   * Push one anchor slot for an upcoming player-dealt award group. Field
+   * writes only — safe on the fixed step. `expectsCombo` marks a strike
+   * group (its named records peek the slot, its combo record consumes it);
+   * a knife impact passes false (its single NINJA_THROW record consumes).
+   */
+  private pushStrikeAnchor(pos: { x: number; y: number; z: number }, expectsCombo: boolean): void {
+    if (this.anchorCount >= SCORE_EVENT_LOG_CAP) {
+      // Defensive, mirrors the ledger's drop-oldest overflow: stay aligned.
+      this.anchorHead = (this.anchorHead + 1) % SCORE_EVENT_LOG_CAP;
+      this.anchorCount--;
+    }
+    const idx = (this.anchorHead + this.anchorCount) % SCORE_EVENT_LOG_CAP;
+    this.anchorRingX[idx] = pos.x;
+    this.anchorRingY[idx] = pos.y;
+    this.anchorRingZ[idx] = pos.z;
+    this.anchorRingCombo[idx] = expectsCombo ? 1 : 0;
+    this.anchorRingValid[idx] = 1;
+    this.anchorCount++;
+  }
+
+  /**
+   * Kill the most recent push — a whiffed strike or a non-fatal knife
+   * impact appended no ledger records, so its slot must not anchor
+   * anything. Only ever called synchronously with the push, so the dead
+   * slot sits at the ring tail; the drain walk skips dead front slots.
+   */
+  private invalidateStrikeAnchor(): void {
+    if (this.anchorCount === 0) return;
+    const idx = (this.anchorHead + this.anchorCount - 1) % SCORE_EVENT_LOG_CAP;
+    this.anchorRingValid[idx] = 0;
+  }
+
+  /** Absolute index of the front VALID slot (dead fronts are dropped), or −1. */
+  private peekStrikeAnchor(): number {
+    while (this.anchorCount > 0 && this.anchorRingValid[this.anchorHead] === 0) {
+      this.anchorHead = (this.anchorHead + 1) % SCORE_EVENT_LOG_CAP;
+      this.anchorCount--;
+    }
+    return this.anchorCount > 0 ? this.anchorHead : -1;
+  }
+
+  /** peekStrikeAnchor() + pop. */
+  private consumeStrikeAnchor(): number {
+    const idx = this.peekStrikeAnchor();
+    if (idx >= 0) {
+      this.anchorHead = (this.anchorHead + 1) % SCORE_EVENT_LOG_CAP;
+      this.anchorCount--;
+    }
+    return idx;
+  }
+
+  /**
+   * Pair one drained ledger record with its anchor and stage it for the
+   * render path. See the anchor-ring field notes for the FIFO rules; the
+   * fallback for records with no slot is the player's position at drain
+   * time (reversals, counter-throw KOs and stealth kills all resolve in
+   * melee contact, so the exchange reads correctly).
+   */
+  private pairScoreEvent(ev: ScoreEventRecord): void {
+    const p = this.playerSim.state.pos;
+    let x = p.x;
+    let y = p.y;
+    let z = p.z;
+    if (ev.kind === 'combo') {
+      const idx = this.consumeStrikeAnchor();
+      if (idx >= 0) {
+        x = this.anchorRingX[idx];
+        y = this.anchorRingY[idx];
+        z = this.anchorRingZ[idx];
+      }
+    } else {
+      const idx = this.peekStrikeAnchor();
+      if (idx >= 0) {
+        if (this.anchorRingCombo[idx] === 0) {
+          // Knife group: the single NINJA_THROW record ends it — consume.
+          this.consumeStrikeAnchor();
+        }
+        x = this.anchorRingX[idx];
+        y = this.anchorRingY[idx];
+        z = this.anchorRingZ[idx];
+      }
+    }
+    const e = this.nextPopupEvent();
+    e.record = ev;
+    e.x = x;
+    e.y = y;
+    e.z = z;
+    this.popupEvents.push(e);
+  }
+
+  /** Next pooled ScorePopupEvent — objects are preallocated and wrapped. */
+  private nextPopupEvent(): ScorePopupEvent {
+    const next = this.popupEventPoolNext;
+    this.popupEventPoolNext = (next + 1) % SCORE_EVENT_LOG_CAP;
+    if (next < this.popupEventPool.length) return this.popupEventPool[next];
+    const e: ScorePopupEvent = { record: { kind: 'named', label: '', points: 0 }, x: 0, y: 0, z: 0 };
+    this.popupEventPool.push(e);
+    return e;
+  }
+
+  /**
+   * Build the HUD snapshot from sim state and push it at the overlay [D3].
+   * Runs on the RENDER path (tick) only — simStep is never touched here.
+   * Mutates the preallocated hudRaw/hudSnapshot objects; the overlay diffs
+   * before writing, and value strings are built only on change.
+   *
+   * Visibility [combat-hud spec]: visible in arena/tutorial (and while the
+   * pause overlay covers them — dimmed, still readable), hidden in menu and
+   * results. Death keeps the HUD up but dimmed under the "You died" overlay
+   * for continuity; the timer is frozen by the deathState check either way.
+   */
+  private syncHud(): void {
+    const raw = this.hudRaw;
+    const s = this.playerSim.state;
+    const visible =
+      this.mode === 'arena' || this.mode === 'tutorial' || this.mode === 'paused';
+    raw.visible = visible;
+    raw.dim = this.mode === 'paused' || (visible && this.deathState !== 'none');
+
+    raw.hp = s.hp;
+    raw.maxHp = s.maxHp;
+    raw.score = this.ledger.total();
+    raw.runMs = this.runElapsedMs;
+    const heldWeapon = s.weapon !== null && s.weapon !== 'none' ? s.weapon : null;
+    raw.weapon = heldWeapon;
+    raw.durability = s.durability ?? null;
+    raw.weaponMaxDurability = heldWeapon !== null ? WEAPONS[heldWeapon].durability ?? null : null;
+
+    if (visible) {
+      const combo = this.ledger.comboState(this.simNowMs);
+      raw.comboActive = combo.active;
+      raw.comboHits = combo.hits;
+      raw.comboTier = combo.tier;
+      raw.comboWindowRemainingMs = combo.windowRemainingMs;
+      // Waves are arena state; the tutorial has no wave to show.
+      raw.waveIndex = this.mode === 'tutorial' ? -1 : this.waveIndex;
+      raw.wavesTotal = WAVES.length;
+      raw.enemiesTotal = this.enemies.length;
+      let downed = 0;
+      for (let i = 0; i < this.enemies.length; i++) {
+        if (this.enemies[i].sim.state.phase.t === 'ko') downed++;
+      }
+      raw.enemiesDowned = downed;
+    } else {
+      raw.comboActive = false;
+      raw.comboHits = 0;
+      raw.comboTier = 0;
+      raw.comboWindowRemainingMs = 0;
+      raw.waveIndex = -1;
+      raw.wavesTotal = WAVES.length;
+      raw.enemiesTotal = 0;
+      raw.enemiesDowned = 0;
+    }
+
+    writeHudData(this.hudSnapshot, raw);
+    this.hud.sync(this.hudSnapshot);
+  }
 
   private landHit(hit: HitEvent, attackerSim: FighterSim): void {
     const fighters = this.world.fighters;
@@ -1187,13 +1973,37 @@ export class Game {
     }
     if (victim === undefined) return;
     const wasBleeding = victim.flags.bleeding;
+    // Player strikes anchor their score popups at the victim [D5]. The slot
+    // is pushed BEFORE application so it precedes every ledger record this
+    // strike is about to append (named bonuses inside applySpecialStrike /
+    // applyHit, then the combo hit) — ring order equals record order. A
+    // whiff appends nothing, so its slot is invalidated below.
+    const isPlayerStrike = attackerSim === this.playerSim;
+    if (isPlayerStrike) this.pushStrikeAnchor(victim.pos, true);
     let applied = true;
     if (isSpecialMove(hit.moveId)) {
       applied = attackerSim.applySpecialStrike(hit, this.world.fighters) !== null;
     } else {
       applyHit(hit, this.world.fighters);
     }
-    if (!applied) return;
+    if (!applied) {
+      if (isPlayerStrike) this.invalidateStrikeAnchor();
+      return;
+    }
+    // Landed player strike → advance the combo chain [D4]. Named awards for
+    // this strike (reversal/leg cannon/ninja throw/…) were applied above via
+    // the sim's ledger; the combo hit follows in award order. Enemy strikes
+    // never extend the chain. Timestamped with the sim accumulator so the
+    // chain and every comboState() reader share one clock.
+    if (isPlayerStrike) {
+      this.ledger.registerComboHit(this.simNowMs);
+    }
+    // Landed hit ON the player → hurt-thud flag [D7]. The sim step only
+    // writes the flag; tick()'s updateSfx() consumes it (never calls sfx
+    // from inside simStep).
+    if (victim === this.playerSim.state) {
+      this.playerHurtSfxPending = true;
+    }
     this.lastHitDir = { x: hit.dirVector.x, y: 0, z: hit.dirVector.z };
     // KO hits get extra hitstop [Task 20: 140ms vs 90ms standard].
     const isKoHit = victim.hp <= 0;
@@ -1348,6 +2158,11 @@ export class Game {
     /** Arena mode switch for browser tooling. */
     startArena: () => void;
     startTutorial: () => void;
+    /**
+     * Browser-verification helper: queue a synthetic tutorial event for the
+     * next sim step (drives step-success headless). No-op outside tutorial.
+     */
+    pushTutorialEvent: (type: TutorialEvent['type']) => void;
   } {
     return {
       chaseCam: this.chaseCam,
@@ -1365,6 +2180,9 @@ export class Game {
       enemies: this.enemies,
       startArena: () => this.startArena(),
       startTutorial: () => this.startTutorial(),
+      pushTutorialEvent: (type: TutorialEvent['type']) => {
+        if (this.mode === 'tutorial') this.tutorialEvents.push({ type });
+      },
     };
   }
 }

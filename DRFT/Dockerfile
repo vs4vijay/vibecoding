@@ -31,7 +31,7 @@ ENV DRFT_IMAGE_JDK_VERSION=${JDK_VERSION} \
     DRFT_IMAGE_NDK_VERSION=${ANDROID_NDK_VERSION} \
     ANDROID_BUNDLETOOL_PATH=/opt/bundletool.jar
 USER root
-RUN apt-get update && apt-get install -y --no-install-recommends findutils gzip make nodejs perl ruby \
+RUN apt-get update && apt-get install -y --no-install-recommends findutils gzip make nodejs npm perl ruby \
     && rm -rf /var/lib/apt/lists/* \
     && curl --fail --location --retry 3 \
       "https://github.com/google/bundletool/releases/download/${BUNDLETOOL_VERSION}/bundletool-all-${BUNDLETOOL_VERSION}.jar" \

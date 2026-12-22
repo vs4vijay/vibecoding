@@ -15,6 +15,7 @@ The harness requires Bash 4+ and is shared by local Docker builds and CI.
 | `verify-signing.sh` | Prove that staged APKs are signed or unsigned as expected. |
 | `install.sh` / `smoke.sh` | Install and launch through host-side `adb`. |
 | `clean.sh` | Clean generated build or distribution state. |
+| `workspace.sh` | Create the gitignored editable source copy and export patches from it. |
 
 Configuration comes from `config/versions.env`. A gitignored
 `config/versions.local.env` may contain assignment-only local overrides.
