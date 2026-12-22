@@ -12,6 +12,8 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
+    "test": "bun test",
+    "check": "bun run lint && bun run typecheck && bun test",
     "db:generate": "prisma generate",
     "db:init": "bun run scripts/initialize-database.ts",
     "db:seed": "bun run scripts/seed-database.ts",
@@ -28,6 +30,7 @@
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
+    "@types/bun": "^1.4.2",
     "@types/node": "^20",
     "@types/pg": "^8.21.0",
     "@types/react": "^19",

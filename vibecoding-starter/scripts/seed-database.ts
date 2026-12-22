@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 
 import { randomUUID } from 'node:crypto';
-import { executeQuery } from '../src/lib/db';
+import { executeQuery, withTransaction } from '../src/lib/db';
 import { withDatabase } from './local-database';
 
 const items = [
@@ -13,17 +13,20 @@ const items = [
 await withDatabase(async () => {
   console.log('🌱 Seeding database...');
 
-  await executeQuery('DELETE FROM items');
+  // Reset and insert together so a failure leaves the previous data in place.
+  await withTransaction(async () => {
+    await executeQuery('DELETE FROM items');
 
-  for (const [name, description] of items) {
-    await executeQuery(
-      'INSERT INTO items (id, name, description) VALUES ($1, $2, $3)',
-      [randomUUID(), name, description]
-    );
-  }
+    for (const [name, description] of items) {
+      await executeQuery(
+        'INSERT INTO items (id, name, description) VALUES ($1, $2, $3)',
+        [randomUUID(), name, description]
+      );
+    }
+  });
 
   console.log(`✅ Seeded ${items.length} sample items`);
 }).catch((error) => {
-  console.error('❌ Seed failed:', error);
+  console.error('❌ Seed failed:', error instanceof Error ? error.message : error);
   process.exit(1);
 });

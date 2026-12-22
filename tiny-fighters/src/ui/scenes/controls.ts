@@ -2,6 +2,11 @@
 // mapping, REMAP opens the capture overlay) and the About panel. Both pop back
 // to title on Defend/Esc; the pop is suppressed while an overlay (remap
 // capture) is open so binding capture keys can't navigate away.
+// Rows render the shared boot mapper's EFFECTIVE bindings (design D3,
+// custom-bindings spec: defaults merged with persisted remaps — never only the
+// factory table), and every entry that differs from DEFAULT_KEYMAPS carries a
+// visible "customized" mark. The table refreshes on enter and after the remap
+// overlay closes so it always shows what is really in effect.
 import { el, onMenuKeys } from "../kit";
 import { DEFAULT_KEYMAPS } from "../../input/keyboard";
 import { buildRemapOverlay } from "../overlays";
@@ -21,7 +26,7 @@ function popOnBack(ctxRef: { ctx?: SceneCtx }, register: (fn: () => void) => voi
   };
   const keys = onMenuKeys(globalThis.document, [0], (_slot, action) => {
     if (action === "defend") back();
-  });
+  }, ctxRef.ctx?.bindings?.bindings());
   const onEsc = (ev: Event): void => {
     if ((ev as KeyboardEvent).code === "Escape") back();
   };
@@ -39,25 +44,47 @@ export function createControlsScene(): Scene {
   let dispose: (() => void) | null = null;
 
   const table = el("div", { cls: "controls-table" });
-  DEFAULT_KEYMAPS.forEach((map, slot) => {
-    const row = el("div", { cls: "controls-row" });
-    row.appendChild(el("div", { cls: "controls-player", text: `P${slot + 1}` }));
-    const binds = Object.entries(map)
-      .map(([code, action]) => `${code} = ${ACTION_LABELS[action] ?? action}`)
-      .join(" · ");
-    row.appendChild(el("div", { cls: "controls-binds", text: binds }));
-    table.appendChild(row);
-  });
-  table.appendChild(el("div", {
+  const gamepadHint = el("div", {
     cls: "hint",
     text: "Gamepad (standard mapping): X = Attack · A = Jump · B = Defend · left stick / dpad = move. Press Attack on a pad in Character Select to join.",
-  }));
+  });
+
+  /** Rebuild the per-player rows from the shared mapper's effective bindings
+   * (falls back to the factory table only when no SceneCtx is available, e.g.
+   * bare unit tests). Entries that differ from DEFAULT_KEYMAPS are marked. */
+  function rebuild(): void {
+    for (const child of [...table.children]) child.remove();
+    const maps = ctxRef.ctx?.bindings?.bindings() ?? DEFAULT_KEYMAPS;
+    maps.forEach((map, slot) => {
+      const row = el("div", { cls: "controls-row" });
+      row.appendChild(el("div", { cls: "controls-player", text: `P${slot + 1}` }));
+      const binds = el("div", { cls: "controls-binds" });
+      for (const [code, action] of Object.entries(map)) {
+        const custom = DEFAULT_KEYMAPS[slot]?.[code] !== action;
+        const bind = el("span", {
+          cls: custom ? "bind customized" : "bind",
+          text: `${code} = ${ACTION_LABELS[action] ?? action}`,
+        });
+        if (custom) bind.appendChild(el("span", { cls: "chip customized-mark", text: "customized" }));
+        binds.appendChild(bind);
+      }
+      row.appendChild(binds);
+      table.appendChild(row);
+    });
+    table.appendChild(gamepadHint);
+  }
 
   const remapBtn = el("div", { cls: "card action", text: "REMAP KEYS" });
   remapBtn.addEventListener("click", () => {
     const ctx = ctxRef.ctx;
     if (ctx === undefined) return;
-    ctx.sm.overlay(buildRemapOverlay({ onClose: () => ctx.sm.closeOverlay() }));
+    // The shared mapper (design D3): binds mutate live bindings and persist.
+    ctx.sm.overlay(buildRemapOverlay({
+      onClose: () => {
+        ctx.sm.closeOverlay();
+        rebuild();   // overlay mutated the live bindings — show the new state
+      },
+    }, ctx.bindings));
   });
 
   return {
@@ -72,6 +99,7 @@ export function createControlsScene(): Scene {
         root.appendChild(el("div", { cls: "card action", text: "BACK", onClick: back }));
         root.appendChild(el("div", { cls: "hint", text: "Defend / Esc = back" }));
       }
+      rebuild();
     },
     exit() {
       dispose?.();

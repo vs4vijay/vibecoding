@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { Job, JobStatus } from '@/lib/queue/types';
 
@@ -16,6 +17,25 @@ const STATUS_STYLES: Record<JobStatus, string> = {
 
 export function JobsTable({ jobs }: JobsTableProps) {
   const router = useRouter();
+  const [busyJobId, setBusyJobId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const act = async (job: Job, method: 'POST' | 'DELETE', path: string) => {
+    setBusyJobId(job.id);
+    setError(null);
+    try {
+      const response = await fetch(path, { method });
+      if (!response.ok) {
+        const body = await response.json().catch(() => null);
+        throw new Error(body?.error || `Request failed (${response.status})`);
+      }
+      router.refresh();
+    } catch (error) {
+      setError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setBusyJobId(null);
+    }
+  };
 
   const getStatusBadge = (status: JobStatus) => (
     <span className={`px-2 py-1 rounded-full text-xs font-medium ${STATUS_STYLES[status]}`}>
@@ -38,6 +58,12 @@ export function JobsTable({ jobs }: JobsTableProps) {
           Refresh
         </button>
       </div>
+
+      {error && (
+        <p role="alert" className="px-4 py-2 text-sm text-red-700 bg-red-50 border-b border-red-100">
+          {error}
+        </p>
+      )}
 
       {jobs.length === 0 ? (
         <div className="p-8 text-center text-gray-500">
@@ -66,6 +92,9 @@ export function JobsTable({ jobs }: JobsTableProps) {
                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                   Payload
                 </th>
+                <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  Actions
+                </th>
               </tr>
             </thead>
             <tbody className="bg-white divide-y divide-gray-200">
@@ -76,7 +105,7 @@ export function JobsTable({ jobs }: JobsTableProps) {
                       {job.taskIdentifier}
                     </div>
                     {job.lastError && (
-                      <div className="text-xs text-red-500 mt-1 truncate max-w-xs">
+                      <div className="text-xs text-red-500 mt-1 truncate max-w-xs" title={job.lastError}>
                         {job.lastError}
                       </div>
                     )}
@@ -102,6 +131,26 @@ export function JobsTable({ jobs }: JobsTableProps) {
                         {JSON.stringify(job.payload, null, 2)}
                       </pre>
                     </details>
+                  </td>
+                  <td className="px-6 py-4 whitespace-nowrap text-right text-sm">
+                    <div className="flex justify-end gap-3">
+                      {job.status === 'failed' && (
+                        <button
+                          onClick={() => act(job, 'POST', `/api/jobs/${job.id}/retry`)}
+                          disabled={busyJobId === job.id}
+                          className="text-blue-600 hover:text-blue-800 disabled:opacity-50"
+                        >
+                          Retry
+                        </button>
+                      )}
+                      <button
+                        onClick={() => act(job, 'DELETE', `/api/jobs/${job.id}`)}
+                        disabled={busyJobId === job.id}
+                        className="text-red-600 hover:text-red-800 disabled:opacity-50"
+                      >
+                        Delete
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}

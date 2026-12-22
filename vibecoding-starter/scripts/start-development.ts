@@ -1,19 +1,29 @@
 #!/usr/bin/env bun
 
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn, type ChildProcess, type StdioOptions } from 'node:child_process';
 import { host, isPortOpen, localDatabaseUrl, port } from './local-database';
 
 const children: ChildProcess[] = [];
 let shuttingDown = false;
 
-function start(label: string, command: string, args: string[], env = process.env, detached = false) {
-  const child = spawn(command, args, { stdio: ['inherit', 'pipe', 'pipe'], env, detached });
+type StartOptions = {
+  env?: NodeJS.ProcessEnv;
+  stdio?: StdioOptions;
+  detached?: boolean;
+};
+
+function start(label: string, command: string, args: string[], options: StartOptions = {}) {
+  const child = spawn(command, args, {
+    stdio: options.stdio ?? ['inherit', 'pipe', 'pipe'],
+    env: options.env ?? process.env,
+    detached: options.detached ?? false,
+  });
   child.stdout?.on('data', (data) => process.stdout.write(`[${label}] ${data}`));
   child.stderr?.on('data', (data) => process.stderr.write(`[${label}] ${data}`));
   child.on('exit', (code, signal) => {
     if (!shuttingDown) {
       console.error(`[${label}] exited (${signal || code})`);
-      void shutdown(code || 1);
+      void shutdown(code ?? 1);
     }
   });
   children.push(child);
@@ -53,6 +63,7 @@ async function shutdown(exitCode = 0) {
 
 process.on('SIGINT', () => void shutdown());
 process.on('SIGTERM', () => void shutdown());
+process.on('SIGHUP', () => void shutdown()); // terminal closed
 
 if (await isPortOpen()) {
   console.error(`[DEV] ${host}:${port} is already in use. Stop the process using it or set PGLITE_PORT to a free port.`);
@@ -60,11 +71,17 @@ if (await isPortOpen()) {
 }
 
 console.log('[DEV] Starting the local PGlite owner...');
-// Detached so a terminal Ctrl-C reaches the database only through shutdown(), after its clients.
-start('DB', 'bun', ['run', 'scripts/start-database.ts'], { ...process.env, NODE_ENV: 'development' }, true);
+// Detached so a terminal Ctrl-C reaches the database only through shutdown(), after its
+// clients. Its stdin is a pipe from this process: if we die, it closes and the database
+// stops itself instead of lingering on the port.
+start('DB', 'bun', ['run', 'scripts/start-database.ts'], {
+  env: { ...process.env, NODE_ENV: 'development', PGLITE_STOP_ON_STDIN_CLOSE: '1' },
+  stdio: ['pipe', 'pipe', 'pipe'],
+  detached: true,
+});
 await waitForPort();
 
 const appEnv = { ...process.env, DATABASE_URL: localDatabaseUrl };
 console.log(`[DEV] Database ready; starting web and worker against ${localDatabaseUrl}`);
-start('NEXT', 'bun', ['next', 'dev'], appEnv);
-start('WORKER', 'bun', ['run', 'src/workers/main.ts'], appEnv);
+start('NEXT', 'bun', ['next', 'dev'], { env: appEnv });
+start('WORKER', 'bun', ['run', 'src/workers/main.ts'], { env: appEnv });

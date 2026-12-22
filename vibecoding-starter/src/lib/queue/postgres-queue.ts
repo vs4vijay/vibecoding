@@ -6,6 +6,17 @@ import { IQueue, Job, JobFilters, JobOptions, JobPayload, JobStatus, JOB_STATUSE
 const CHANNEL_NAME = 'job_queue';
 const MAX_RETRY_DELAY_SECONDS = 3600;
 
+export interface PostgresQueueOptions {
+  /**
+   * Seconds after which an `active` job counts as abandoned by a dead worker and may
+   * be claimed again. Must exceed your longest task; a reclaimed task runs twice, so
+   * keep tasks idempotent. Default 600.
+   */
+  lockTimeoutSeconds?: number;
+  /** Seconds between attempts to restore a lost LISTEN connection. Default 5. */
+  reconnectDelaySeconds?: number;
+}
+
 interface JobRow {
   id: string;
   task_identifier: string;
@@ -48,31 +59,46 @@ function rowToJob(row: JobRow): Job {
 
 /** Job queue on plain Postgres: FOR UPDATE SKIP LOCKED to claim, LISTEN/NOTIFY to wake workers. */
 export class PostgresQueue implements IQueue {
+  private readonly lockTimeoutSeconds: number;
+  private readonly reconnectDelayMs: number;
+
+  constructor(options: PostgresQueueOptions = {}) {
+    this.lockTimeoutSeconds = options.lockTimeoutSeconds ?? 600;
+    this.reconnectDelayMs = (options.reconnectDelaySeconds ?? 5) * 1000;
+  }
+
+  // The NOTIFY rides in the same statement as the INSERT, so inside withTransaction()
+  // it is delivered only if the transaction commits.
   async enqueue(taskIdentifier: string, payload: JobPayload, options: JobOptions = {}): Promise<Job> {
-    const rows = await executeQuery<JobRow>(
-      `INSERT INTO jobs (id, task_identifier, payload, priority, run_at, max_attempts, key, queue)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-       ON CONFLICT (key) DO NOTHING
-       RETURNING *`,
-      [
-        `job_${randomUUID()}`,
-        taskIdentifier,
-        JSON.stringify(payload),
-        options.priority ?? 0,
-        options.runAt ?? new Date(),
-        options.maxAttempts ?? 25,
-        options.jobKey ?? null,
-        options.queue ?? null,
-      ]
-    );
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const rows = await executeQuery<JobRow>(
+        `WITH inserted AS (
+           INSERT INTO jobs (id, task_identifier, payload, priority, run_at, max_attempts, key, queue)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+           ON CONFLICT (key) DO NOTHING
+           RETURNING *
+         )
+         SELECT inserted.*, pg_notify($9, inserted.id) FROM inserted`,
+        [
+          `job_${randomUUID()}`,
+          taskIdentifier,
+          JSON.stringify(payload),
+          options.priority ?? 0,
+          options.runAt ?? new Date(),
+          options.maxAttempts ?? 25,
+          options.jobKey ?? null,
+          options.queue ?? null,
+          CHANNEL_NAME,
+        ]
+      );
+      if (rows.length > 0) return rowToJob(rows[0]);
 
-    if (rows.length === 0) {
-      throw new Error(`Job with key ${options.jobKey} already exists`);
+      // The key belongs to an unfinished job: hand that one back. If it finished in
+      // between (finished jobs release their key), the next insert succeeds.
+      const existing = await executeQuery<JobRow>(`SELECT * FROM jobs WHERE key = $1`, [options.jobKey]);
+      if (existing.length > 0) return rowToJob(existing[0]);
     }
-
-    await executeQuery(`SELECT pg_notify($1, $2)`, [CHANNEL_NAME, rows[0].id]);
-
-    return rowToJob(rows[0]);
+    throw new Error(`Could not enqueue job with key ${options.jobKey}`);
   }
 
   async getJob(id: string): Promise<Job | null> {
@@ -118,18 +144,20 @@ export class PostgresQueue implements IQueue {
     return counts;
   }
 
+  // Also reclaims `active` jobs whose lock is older than the lock timeout: their worker died.
   async claimJob(workerId: string): Promise<Job | null> {
     const rows = await executeQuery<JobRow>(
       `UPDATE jobs
        SET status = 'active', locked_by = $1, locked_at = NOW(), attempts = attempts + 1, updated_at = NOW()
        WHERE id = (
          SELECT id FROM jobs
-         WHERE status = 'pending' AND run_at <= NOW()
+         WHERE (status = 'pending' AND run_at <= NOW())
+            OR (status = 'active' AND locked_at < NOW() - $2::int * INTERVAL '1 second')
          ORDER BY priority DESC, run_at ASC
          LIMIT 1 FOR UPDATE SKIP LOCKED
        )
        RETURNING *`,
-      [workerId]
+      [workerId, this.lockTimeoutSeconds]
     );
 
     return rows.length > 0 ? rowToJob(rows[0]) : null;
@@ -160,26 +188,71 @@ export class PostgresQueue implements IQueue {
     );
   }
 
-  async deleteJob(id: string): Promise<void> {
-    await executeQuery(`DELETE FROM jobs WHERE id = $1`, [id]);
+  async retryJob(id: string): Promise<Job | null> {
+    const rows = await executeQuery<JobRow>(
+      `WITH retried AS (
+         UPDATE jobs
+         SET status = 'pending', run_at = NOW(), attempts = 0,
+             locked_at = NULL, locked_by = NULL, updated_at = NOW()
+         WHERE id = $1 AND status = 'failed'
+         RETURNING *
+       )
+       SELECT retried.*, pg_notify($2, retried.id) FROM retried`,
+      [id, CHANNEL_NAME]
+    );
+    return rows.length > 0 ? rowToJob(rows[0]) : null;
   }
 
+  async deleteJob(id: string): Promise<boolean> {
+    const rows = await executeQuery(`DELETE FROM jobs WHERE id = $1 RETURNING id`, [id]);
+    return rows.length > 0;
+  }
+
+  // LISTEN needs a dedicated connection; pooled connections are handed back between
+  // queries. If the connection drops (database restart) it is reopened after a delay;
+  // the worker keeps polling in the meantime.
   async subscribe(onJob: () => void): Promise<() => Promise<void>> {
-    // LISTEN needs a dedicated connection; pooled connections are handed back between queries.
-    const client = new Client({ connectionString: getDatabaseUrl() });
-    client.on('error', (error) => {
-      console.warn('⚠️  Job notification listener lost; relying on polling:', error.message);
-    });
-    client.on('notification', () => onJob());
+    let client: Client | null = null;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let stopped = false;
 
-    try {
-      await client.connect();
-      await client.query(`LISTEN ${CHANNEL_NAME}`);
-    } catch (error) {
-      await client.end().catch(() => undefined);
-      throw error;
-    }
+    const connect = async () => {
+      const next = new Client({ connectionString: getDatabaseUrl() });
+      next.on('notification', () => onJob());
+      next.on('error', () => undefined); // 'end' follows and handles it
+      next.on('end', () => {
+        if (client !== next) return;
+        client = null;
+        if (!stopped) {
+          console.warn(`⚠️  Job notification listener lost; reconnecting in ${this.reconnectDelayMs / 1000}s`);
+          scheduleReconnect();
+        }
+      });
+      await next.connect();
+      await next.query(`LISTEN ${CHANNEL_NAME}`);
+      client = next;
+    };
 
-    return () => client.end();
+    const scheduleReconnect = () => {
+      if (stopped || reconnectTimer) return;
+      reconnectTimer = setTimeout(async () => {
+        reconnectTimer = null;
+        try {
+          await connect();
+          onJob(); // catch up on anything enqueued while disconnected
+        } catch (error) {
+          console.warn('⚠️  Job notification listener reconnect failed:', error instanceof Error ? error.message : error);
+          scheduleReconnect();
+        }
+      }, this.reconnectDelayMs);
+    };
+
+    await connect(); // the first attempt throws to the caller, which falls back to polling
+
+    return async () => {
+      stopped = true;
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      await client?.end().catch(() => undefined);
+    };
   }
 }

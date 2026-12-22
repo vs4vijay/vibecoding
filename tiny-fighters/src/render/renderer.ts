@@ -10,8 +10,10 @@ import type {
   CharacterSheet, Fighter, Pickup, Projectile, WorldState,
 } from "../sim/types";
 
-const VIEW_W = 960;
-const VIEW_H = 540;
+// The logical view (§1): single source of truth for render AND display scaling
+// (src/ui/fit-canvas.ts contain-fits exactly this box onto the window).
+export const VIEW_W = 960;
+export const VIEW_H = 540;
 
 const MAGENTA = "#FF00FF";
 const RED = "#E23B3B";
@@ -20,9 +22,39 @@ const BLUE = "#4A6FE3";
 /** Placeholder stand-in box for missing fighter art, sized like a cell. */
 const FIGHTER_BOX = { w: 48, h: 64 };
 
-export interface Renderer {
-  draw(w: WorldState, g: CanvasRenderingContext2D, assets: Assets): void;
+/** A human fighter's HUD identity tag (battle-hud spec): the 1-based player
+ * number plus that player's assigned color, computed in the UI layer from
+ * slot order — the sim never carries player numbers. */
+export interface HudPlayerTag {
+  playerNo: number;
+  color: string;
 }
+
+/** UI-tallied hit-flash for one fighter slot (design D5): the battle scene
+ * counts down `ticks`; while ticks > 0 the victim's sprite tints and their
+ * HUD nameplate blinks. Read-only as far as the renderer is concerned. */
+export interface HudFlash {
+  strength: number;
+  ticks: number;
+}
+
+/** Optional read-only HUD view handed in by the battle scene (design D5/D6).
+ * Omitted everywhere = exactly the pre-D5 presentation (no flash, plain
+ * white charId nameplates), so other callers are unaffected. */
+export interface HudView {
+  /** Human slot → display tag. Bots (slots not in the map) render a plain
+   * nameplate. Ordering (humans first) comes from the fighters' own isBot. */
+  readonly players?: ReadonlyMap<number, HudPlayerTag>;
+  /** Hit-flash state indexed by fighter slot. */
+  readonly flashes?: ReadonlyArray<HudFlash>;
+}
+
+export interface Renderer {
+  draw(w: WorldState, g: CanvasRenderingContext2D, assets: Assets, hud?: HudView): void;
+}
+
+/** Peak tint opacity at strength 1 (heavy hit); light hits scale down. */
+const FLASH_MAX_ALPHA = 0.6;
 
 export function createRenderer(viewW = VIEW_W, viewH = VIEW_H): Renderer {
   const camera: Camera = createCamera({ arenaW: ARENA_W, arenaH: ARENA_H, viewW, viewH });
@@ -35,7 +67,7 @@ export function createRenderer(viewW = VIEW_W, viewH = VIEW_H): Renderer {
   };
 
   return {
-    draw(w, g, assets) {
+    draw(w, g, assets, hud) {
       g.imageSmoothingEnabled = false;
       const layers = assets.stages.get(w.stage.id)?.layers ?? [];
       drawBackground(g, assets, layers, camera, viewW, viewH, warnOnce);
@@ -49,12 +81,12 @@ export function createRenderer(viewW = VIEW_W, viewH = VIEW_H): Renderer {
         if (s.kind === "fighter") {
           const f = s.ent as Fighter;
           if (f.team !== "independent") drawTeamRing(g, f, camera); // under sprite
-          drawFighter(g, f, assets, camera, warnOnce);
+          drawFighter(g, f, assets, camera, warnOnce, hud?.flashes?.[f.slot]);
         } else {
           drawProjectile(g, s.ent as Projectile, assets, camera, warnOnce);
         }
       }
-      drawBars(g, w, assets.sheets);
+      drawBars(g, w, assets.sheets, hud);
     },
   };
 }
@@ -65,7 +97,9 @@ function drawFighter(
   assets: Assets,
   cam: Camera,
   warnOnce: (key: string) => void,
+  flash?: HudFlash,
 ): void {
+  const pos = cam.worldToScreen(f.x, f.y, f.z);
   // Sheet lookup: sprite key comes from the move frame; missing sheet → idle fallback.
   const sheet = assets.sheets.get(f.charId);
   const mv = sheet !== undefined && f.moveId !== undefined ? sheet.moves[f.moveId] : undefined;
@@ -77,10 +111,33 @@ function drawFighter(
   } catch {
     // No real tile: magenta placeholder sized to a declared frame box (§4).
     warnOnce(key);
-    blitMagentaBox(g, cam.worldToScreen(f.x, f.y, f.z), FIGHTER_BOX.w, FIGHTER_BOX.h, f.facing);
+    blitMagentaBox(g, pos, FIGHTER_BOX.w, FIGHTER_BOX.h, f.facing);
+    tintFlash(g, pos, FIGHTER_BOX.w, FIGHTER_BOX.h, flash);
     return;
   }
-  blitAtGroundRow(g, assets.fighters.image, fr, cam.worldToScreen(f.x, f.y, f.z), f.facing);
+  blitAtGroundRow(g, assets.fighters.image, fr, pos, f.facing);
+  tintFlash(g, pos, Math.round(fr.w), Math.round(fr.h), flash);
+}
+
+/**
+ * D5 hit-flash: a translucent white/red overlay over the sprite's screen
+ * bounds — heavy hits (strength 1) tint red, light hits (0.5) white, alpha
+ * scales with strength. Clears itself once `ticks` hits 0 (no-op then).
+ * Bounds rect, so the facing flip is irrelevant. Pure presentation.
+ */
+function tintFlash(
+  g: CanvasRenderingContext2D,
+  pos: { sx: number; sy: number; depth: number },
+  w: number,
+  h: number,
+  flash?: HudFlash,
+): void {
+  if (flash === undefined || flash.ticks <= 0 || flash.strength <= 0) return;
+  g.save();
+  g.globalAlpha = Math.min(1, FLASH_MAX_ALPHA * flash.strength);
+  g.fillStyle = flash.strength >= 1 ? RED : "#FFF";
+  g.fillRect(Math.round(pos.sx) - Math.round(w / 2), Math.round(pos.sy) - Math.round(h), Math.round(w), Math.round(h));
+  g.restore();
 }
 
 /** Blit with feet-center pivot: anchor sits on the ground row, flip via scale(-1,1). */
@@ -209,9 +266,21 @@ const MP_BAR_H = 4;
 /**
  * HUD bars along the top edge: HP red over MP blue, ≤8 fighters legible via a
  * 2-row × 4-column layout; right-half cells drain right→left (§4 HUD).
+ * Battle-hud spec: humans first (by slot), bots after; each entry's nameplate
+ * shows the player number + character in that player's color (UI-computed
+ * `hud.players`), bots keep a plain white charId. A victim's nameplate blinks
+ * while their hit-flash is live (visible on even tick parities).
  */
-function drawBars(g: CanvasRenderingContext2D, w: WorldState, sheets: ReadonlyMap<string, CharacterSheet>): void {
-  const fighters = [...w.fighters].sort((a, b) => a.slot - b.slot).slice(0, MAX_FIGHTERS);
+function drawBars(
+  g: CanvasRenderingContext2D,
+  w: WorldState,
+  sheets: ReadonlyMap<string, CharacterSheet>,
+  hud?: HudView,
+): void {
+  // Humans lead the display order so P1..P4 never move when bots shift.
+  const fighters = [...w.fighters]
+    .sort((a, b) => (a.isBot === b.isBot ? a.slot - b.slot : a.isBot ? 1 : -1))
+    .slice(0, MAX_FIGHTERS);
   if (fighters.length === 0) return;
   const cols = fighters.length > 4 ? 4 : fighters.length;
   const cellW = VIEW_W / cols;
@@ -230,11 +299,15 @@ function drawBars(g: CanvasRenderingContext2D, w: WorldState, sheets: ReadonlyMa
     // Fractions clamp to [0,1] so over/underflowing sim values can't smear bars.
     const hpFrac = f.hp < 0 ? 0 : f.hp > maxHp ? 1 : f.hp / maxHp;
     const mpFrac = f.mp < 0 ? 0 : f.mp > maxMp ? 1 : f.mp / maxMp;
-    // Name plate
-    g.fillStyle = "#FFF";
-    g.font = "10px monospace";
-    g.textAlign = mirrored ? "right" : "left";
-    g.fillText(f.charId, mirrored ? x + barW : x, y + 9);
+    // Name plate — player number + color for humans; blinks on hit-flash.
+    const tag = hud?.players?.get(f.slot);
+    const flash = hud?.flashes?.[f.slot];
+    if (flash === undefined || flash.ticks <= 0 || flash.ticks % 2 === 0) {
+      g.fillStyle = tag?.color ?? "#FFF";
+      g.font = "10px monospace";
+      g.textAlign = mirrored ? "right" : "left";
+      g.fillText(tag !== undefined ? `P${tag.playerNo} ${f.charId}` : f.charId, mirrored ? x + barW : x, y + 9);
+    }
     // HP — red, top edge of the cell
     const hpY = y + 12;
     g.fillStyle = "#333";

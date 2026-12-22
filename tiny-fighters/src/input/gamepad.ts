@@ -82,6 +82,19 @@ export function createGamepadSource(
 /** Standard-mapping attack button (X), mirrored by src/input/pad-join.ts. */
 export const PAD_ATTACK_BUTTON = 2;
 
+/** Raw getGamepads() length — null holes included so indices stay positional
+ * (the span select.ts builds its pad-join watcher over, shared by UI menus). */
+export function systemPadSpan(): number {
+  const nav = globalThis.navigator;
+  if (
+    typeof nav === "object" && nav !== null && "getGamepads" in nav &&
+    typeof nav.getGamepads === "function"
+  ) {
+    return nav.getGamepads().length;
+  }
+  return 0;
+}
+
 /** Number of currently connected pads (nulls in getGamepads() skipped). */
 export function countSystemPads(): number {
   const nav = globalThis.navigator;

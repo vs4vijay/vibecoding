@@ -1,0 +1,34 @@
+{
+  "task": "7.2 cross-platform font check",
+  "date": "2026-10-03",
+  "environment": "macOS (darwin 27, arm64), playwright-cli headless Chromium, bun run dev @ localhost:7443",
+  "stateA_shippedStack": {
+    "computedH1FontFamily": "Bahnschrift, \"DIN Alternate\", \"Franklin Gothic Medium\", \"Roboto Condensed\", \"Arial Narrow\", system-ui, sans-serif",
+    "resolvedFace": "DIN Alternate",
+    "proof": "canvas measureText('TANK RACER 0000') @700 100px: shipped stack 767.3px == explicit 'DIN Alternate' 767.3px, != plain sans-serif 904.0px (stackMatchesDin=true, stackMatchesSans=false); document.fonts.check('700 32px \"DIN Alternate\"')=true",
+    "note": "fonts.check also reports Bahnschrift 'available' (Chromium canvas quirk on macOS), but the metric parity above proves the effective rendered face is DIN Alternate — Bahnschrift is not installed on this machine"
+  },
+  "stateB_forcedFallback": {
+    "method": "page.addStyleTag('* { font-family: sans-serif !important; }') — devtools-override equivalent",
+    "computedH1FontFamily": "sans-serif",
+    "layout": "holds"
+  },
+  "assertions": {
+    "title": {
+      "desktop1280x800": { "din": "46/46 leaf texts contained in card, 0 self-overflow, 0 overlap pairs", "sans": "46/46 contained, 0 self-overflow, 0 overlap pairs (card grows 735->777px wide with wider sans glyphs, still fits)" },
+      "phone390x844": { "din": "46/46 contained, 0 self-overflow, 0 overlap pairs", "sans": "46/46 contained, 0 self-overflow, 0 overlap pairs" },
+      "method": "geometric containment + pairwise intersection of leaf text elements inside .title-card; document.scrollWidth deliberately NOT used (callout shine pseudo inflates it by design)"
+    },
+    "raceHUD": {
+      "desktop1280x800": { "din": "7 HUD blocks, 0 out-of-viewport, 0 pairwise overlaps, 0 nowrap self-overflow, lapText 'LAP 2/3'", "sans": "7 blocks, 0/0/0, lapText 'LAP 3/3'" },
+      "phone390x844": { "din": "7 blocks, 0/0/0, lapText 'LAP 2/3'", "sans": "7 blocks, 0/0/0, lapText 'LAP 2/3'" }
+    }
+  },
+  "screenshots": [
+    "72-title-din-desktop.png", "72-title-din-phone.png",
+    "72-title-sans-desktop.png", "72-title-sans-phone.png",
+    "72-race-hud-din-desktop.png", "72-race-hud-din-phone.png",
+    "72-race-hud-sans-desktop.png", "72-race-hud-sans-phone.png"
+  ],
+  "outcome": "PASS — layout holds with no overflow/overlap in both font states at both viewports"
+}

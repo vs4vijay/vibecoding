@@ -13,7 +13,7 @@ import {
 import { PlayerInput } from "./player";
 import { TouchInput } from "./touch";
 import { GamepadInput, type GamepadMenuAction } from "./gamepad";
-import { closestOnSpline } from "./spline";
+import { closestOnSpline, getPoint, getTangent } from "./spline";
 import {
   applySurfaceGrip,
   checkBoostPads,
@@ -45,6 +45,27 @@ import {
   type TankStatsView,
 } from "./screens";
 import { formatRaceTime } from "./format";
+import {
+  applyNearMiss,
+  awardEvent,
+  comboDecay,
+  comboReset,
+  createScoreState,
+  driftTick,
+  formatGap,
+  HIT_POINTS,
+  isPerfectStart,
+  LAUNCH_BOOST_MULT,
+  LAUNCH_BOOST_S,
+  medalFor,
+  nextStreak,
+  PERFECT_START_LATE_S,
+  PERFECT_START_POINTS,
+  todayString,
+  WRECK_POINTS,
+  type Medal,
+  type ScoreState,
+} from "./score";
 import { initAudio, resumeAudio, startMusic, stopMusic, sfx, suspendAudio, toggleMute, updateEngine } from "./audio";
 import { createJuice } from "./juice";
 import {
@@ -92,6 +113,11 @@ export interface World {
   phase: Phase;
   /** Seconds since GO. Advances during race; frozen once results show. */
   raceTime: number;
+  /** Per-human skill-score runtimes (skill-score 3.1), indexed by player
+   * slot: 0 = P1 (left half), 1 = P2 (right half in 2P). Length 1 in 1P / 2
+   * in 2P — AI tanks have no entry. Rebuilt fresh each race in
+   * beginCountdown(); HUD + results read score/payout from here. */
+  scores: ScoreRuntime[];
 }
 
 export interface Racer {
@@ -99,6 +125,33 @@ export interface Racer {
   progress: ReturnType<typeof createTankProgress>;
   /** raceTime when lap TOTAL_LAPS was completed; null while still racing. */
   finishTime: number | null;
+}
+
+// --- Skill score runtime types (openspec skill-score 3.1) -------------------
+// Orchestration only: every scoring rule lives in src/score.ts (design D1).
+
+/** How the last payout was earned — HUD pop flavor only. */
+export type ScorePayoutKind =
+  | "hit"
+  | "wreck"
+  | "near-miss"
+  | "drift"
+  | "perfect-start";
+
+/** Lightweight pop marker: mutated in place on every award. `at` carries the
+ * race clock, so the HUD pops by comparing it against the last stamp it drew
+ * (no allocation per award, no DOM from game.ts). */
+export interface ScorePayout {
+  points: number;
+  at: number;
+  kind: ScorePayoutKind;
+}
+
+/** One human's score runtime (design D2): the pure score.ts ScoreState plus
+ * the pop marker. Lives in World.scores, indexed by player slot. */
+export interface ScoreRuntime {
+  state: ScoreState;
+  payout: ScorePayout;
 }
 
 export interface Game {
@@ -119,6 +172,11 @@ const START_T = 0.005; // just past the start/finish line
 
 const COUNTDOWN_STEP = 0.8; // seconds per 3/2/1/GO step — CSS keyframes countdownPop (src/style.css) is sized to this; do not change one without the other
 const COUNTDOWN_LABELS = ["3", "2", "1", "GO!"] as const;
+/** Countdown-clock time "GO!" lands on (last label starts once the earlier
+ * steps have elapsed). Perfect-start press stamps are judged against this:
+ * the countdown clock is the same dt stream raceTime continues at GO, so a
+ * press's offset from GO is exact race-clock time on both sides of it. */
+const GO_CLOCK_S = COUNTDOWN_STEP * (COUNTDOWN_LABELS.length - 1);
 
 const BASE_FOV = 65;
 const BOOST_FOV_KICK = 8; // extra FOV while a boost is active
@@ -479,7 +537,7 @@ export function createGame(canvas: HTMLCanvasElement): Game {
     screens.hideResults();
     screens.showTitle(); // also removes the podium overlay
     setPhase("title");
-    titleCamera(0); // snap the orbit cam somewhere sane for the first frame
+    flyoverCamera(0); // pose the attract cam for the first frame (D6)
     loadTrack(champMode ? 0 : trackIndex); // preview race 1 / restore pick
     if (champMode) {
       // The series line must not keep pointing at a finished/abandoned race.
@@ -591,6 +649,139 @@ export function createGame(canvas: HTMLCanvasElement): Game {
       best.lap !== null ? formatRaceTime(best.lap) : null,
       best.total !== null ? formatRaceTime(best.total) : null,
     );
+    // Skill-score 3.5: hand the stored best score to the title too. The goals
+    // block (6.3) will render it — until then screens stashes it invisibly.
+    screens.setBestScore(loadBestScore(def.id));
+    // Reward-loop 5.3: same stash-only treatment for the best medal tier.
+    screens.setMedal(loadMedal(def.id));
+  }
+
+  // --- Best score (skill-score 3.5) ----------------------------------------------
+  /** Per-track best score record, stored beside the best times. Independent of
+   * tank choice. A single scalar, so it persists as a plain number string
+   * (no JSON envelope) — same try/catch discipline as the best times. */
+
+  function bestScoreKey(trackId: string): string {
+    return `tankracer.bestscore.${trackId}`;
+  }
+
+  function loadBestScore(trackId: string): number | null {
+    try {
+      const raw = localStorage.getItem(bestScoreKey(trackId));
+      const n = raw === null ? NaN : Number(raw);
+      return Number.isFinite(n) ? n : null;
+    } catch {
+      return null; // private mode etc. — no stored record
+    }
+  }
+
+  function storeBestScore(trackId: string, score: number): void {
+    try {
+      localStorage.setItem(bestScoreKey(trackId), String(score));
+    } catch {
+      /* private mode etc. — the record just won't persist */
+    }
+  }
+
+  // --- Best medal (reward-loop 5.3) -------------------------------------------
+  /** Per-track best medal tier. A single enum string, so it persists plain
+   * (no JSON envelope) — same try/catch discipline as the best score. Only a
+   * HIGHER tier ever replaces the stored one; equal or lower stays. */
+
+  const MEDAL_RANK: Record<Medal, number> = { bronze: 1, silver: 2, gold: 3 };
+
+  function medalKey(trackId: string): string {
+    return `tankracer.medal.${trackId}`;
+  }
+
+  function loadMedal(trackId: string): Medal | null {
+    try {
+      const raw = localStorage.getItem(medalKey(trackId));
+      return raw === "gold" || raw === "silver" || raw === "bronze"
+        ? raw
+        : null;
+    } catch {
+      return null; // private mode etc. — no stored record
+    }
+  }
+
+  function storeMedal(trackId: string, tier: Medal): void {
+    try {
+      localStorage.setItem(medalKey(trackId), tier);
+    } catch {
+      /* private mode etc. — the record just won't persist */
+    }
+  }
+
+  // --- Play streak (title-attract 6.4) ------------------------------------------
+  /** Consecutive-day play streak, persisted as JSON under one key. Display
+   * only: it never gates or alters gameplay — the pill on the title card is
+   * the whole feature. The math itself lives in the pure nextStreak helper
+   * (src/score.ts, unit-tested); this is just storage + pass-through. */
+
+  const STREAK_STORAGE_KEY = "tankracer.streak";
+
+  interface Streak {
+    last: string; // local YYYY-MM-DD of the last finished race
+    count: number;
+  }
+
+  function loadStreak(): Streak | null {
+    try {
+      const raw = localStorage.getItem(STREAK_STORAGE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as Partial<Streak>;
+      if (
+        typeof parsed.last !== "string" ||
+        typeof parsed.count !== "number" ||
+        !Number.isFinite(parsed.count) ||
+        parsed.count < 1
+      ) {
+        return null; // corrupt/foreign payload — treat as no streak
+      }
+      return { last: parsed.last, count: parsed.count };
+    } catch {
+      return null; // private mode etc. — no stored streak
+    }
+  }
+
+  /** Fold today's finished race into the streak, persist it and refresh the
+   * title pill. Same-day re-finishes leave the count unchanged (nextStreak
+   * handles that); a missed full calendar day resets to 1. Runs for EVERY
+   * finished race — single player, 2P and championship alike. */
+  function advanceStreak(): void {
+    const today = todayString(new Date());
+    const count = nextStreak(loadStreak(), today);
+    try {
+      localStorage.setItem(
+        STREAK_STORAGE_KEY,
+        JSON.stringify({ last: today, count } satisfies Streak),
+      );
+    } catch {
+      /* private mode etc. — the pill just won't persist */
+    }
+    screens.setStreak(count);
+  }
+
+  // --- One-time hints (reward-loop 4.2) ----------------------------------------
+  /** "tankracer.hint.<key>" flags record that a one-line tip has been shown,
+   * so each teaches exactly once per profile, across sessions. Same try/catch
+   * discipline as every tankracer.* record — private mode just re-shows. */
+
+  function hintShown(key: string): boolean {
+    try {
+      return localStorage.getItem(`tankracer.hint.${key}`) !== null;
+    } catch {
+      return false;
+    }
+  }
+
+  function markHintShown(key: string): void {
+    try {
+      localStorage.setItem(`tankracer.hint.${key}`, "1");
+    } catch {
+      /* private mode etc. — the tip just shows again next time */
+    }
   }
 
   // --- Ghost Car (Phase 14) -----------------------------------------------------
@@ -642,6 +833,23 @@ export function createGame(canvas: HTMLCanvasElement): Game {
   let trackIndex = loadStoredTrackIndex();
   let track!: Track; // assigned by loadTrack() below
   let powerups: Powerups; // rebuilt per track (crate spots come from the TrackDef)
+
+  // --- Attract-mode flyover state (title-attract-mode D6) ---------------------
+  // Declared before loadTrack()'s boot-time call, which retargets these.
+  // Scalar spline math only — rides the existing getPoint table, no resampling.
+  const FLYOVER_RATE = 0.015; // spline laps per second (slow arcade cruise)
+  const FLYOVER_SIDE = 10; // u off the centerline, along the right-hand normal
+  const FLYOVER_HEIGHT = 6; // u above the road
+  const FLYOVER_LOOK_AHEAD = 15; // u along the spline to the look target
+  let flyoverT = 0;
+  /** t-step that reads as ~FLYOVER_LOOK_AHEAD units; per-track loop length. */
+  let flyoverLookDt = FLYOVER_LOOK_AHEAD / 1400;
+
+  // Reward-loop 5.4: crate-tip proximity anchors — the spline point of each
+  // crate t on the current track. powerups.ts offsets the actual crates up to
+  // 2.5u sideways off these; the generous hint radius below covers that
+  // without duplicating its private layout constants.
+  const crateAnchors: Array<{ x: number; z: number }> = [];
   // Declared before the boot-time setPhase("title"): updateTouchControlsVisibility
   // reads it during init and a later `let` would be a TDZ crash.
   let paused = false;
@@ -689,6 +897,12 @@ export function createGame(canvas: HTMLCanvasElement): Game {
 
     track = createTrack(def);
     scene.add(track.group);
+    // Reward-loop 5.4: refresh the crate-tip anchors for this circuit.
+    crateAnchors.length = 0;
+    for (const t of def.crateTs) {
+      const p = getPoint(track.points, t);
+      crateAnchors.push({ x: p.x, z: p.z });
+    }
     powerups = createPowerups(scene, track.points, def.crateTs, {
       onPickup: (tank, kind) => {
         hud?.onPickup(tank, kind);
@@ -713,6 +927,12 @@ export function createGame(canvas: HTMLCanvasElement): Game {
     centerX /= track.points.length;
     centerZ /= track.points.length;
 
+    // Attract flyover retargets to t=0 of the new circuit (D6 — instant is
+    // fine; the card redraws anyway). The look-ahead t-step derives from this
+    // loop's length so it stays ~15u on every circuit.
+    flyoverT = 0;
+    flyoverLookDt = FLYOVER_LOOK_AHEAD / Math.max(1, outlineLoopLength());
+
     screens.setTrackName(def.name);
     showBestTimesForTrack(def);
 
@@ -720,6 +940,18 @@ export function createGame(canvas: HTMLCanvasElement): Game {
     // hide any playing mesh and load the new circuit's stored lap.
     ghostPlayer.hide();
     ghostData = loadGhost(def.id);
+  }
+
+  /** Approximate loop length from the coarse minimap outline (per-track). */
+  function outlineLoopLength(): number {
+    let len = 0;
+    const o = track.outline;
+    for (let i = 0; i < o.length; i++) {
+      const a = o[i];
+      const b = o[(i + 1) % o.length];
+      len += Math.hypot(b.x - a.x, b.z - a.z);
+    }
+    return len;
   }
 
   /** How many human tanks lead world.tanks (1 in 1P, P1+P2 in 2P). */
@@ -811,6 +1043,9 @@ export function createGame(canvas: HTMLCanvasElement): Game {
   > = [];
   /** Distance since each tank's last skid mark (parallel to world.tanks). */
   const skidOdometer: number[] = [];
+  // Per-human score runtimes (World.scores): rebuilt fresh per race in
+  // beginCountdown(), one per human slot (0 = P1, 1 = P2), none for AI.
+  const scoreRuntimes: ScoreRuntime[] = [];
 
   // Phase 13: the third AI is benched (hidden + excluded) in 2P so the grid
   // stays at 4 tanks: P1, P2, then 2 AI.
@@ -828,6 +1063,7 @@ export function createGame(canvas: HTMLCanvasElement): Game {
     track: null as unknown as Track, // set by loadTrack() immediately below
     phase: "title",
     raceTime: 0,
+    scores: scoreRuntimes,
   };
 
   // --- AI opponents (meshes created once; loadTrack() re-seats them) ----------
@@ -844,18 +1080,31 @@ export function createGame(canvas: HTMLCanvasElement): Game {
   const juice = createJuice(scene);
   const weapons = createWeapons(scene, {
     onShot: () => sfx.shot(),
-    onHit: (target) => {
+    onHit: (target, shooter) => {
       sfx.hit();
       juice.impactSparks(target.position.x, 1.2, target.position.z);
       hud?.onHit(target);
       if (target === player) rig1.shake = PLAYER_HIT_SHAKE;
       else if (target === player2) rig2.shake = PLAYER_HIT_SHAKE;
+      // Skill score: a landed shell pays the SHOOTING human only (3.1).
+      const shooterRt = scoreRuntimeFor(shooter);
+      if (shooterRt) {
+        markPayout(shooterRt, awardEvent(HIT_POINTS, shooterRt.state), "hit");
+      }
     },
-    onWreck: (target) => {
+    onWreck: (target, shooter) => {
       sfx.explosion();
       juice.wreckBurst(target.position.x, 0.5, target.position.z);
       if (target === player) rig1.shake = PLAYER_WRECK_SHAKE;
       else if (target === player2) rig2.shake = PLAYER_WRECK_SHAKE;
+      // Skill score: the killing blow pays the SHOOTING human; a wrecked
+      // HUMAN victim loses their chain immediately. AI tanks move nothing.
+      const shooterRt = scoreRuntimeFor(shooter);
+      if (shooterRt) {
+        markPayout(shooterRt, awardEvent(WRECK_POINTS, shooterRt.state), "wreck");
+      }
+      const victimRt = scoreRuntimeFor(target);
+      if (victimRt) comboReset(victimRt.state);
     },
   });
 
@@ -872,6 +1121,9 @@ export function createGame(canvas: HTMLCanvasElement): Game {
   setPhase("title"); // hoisted function decl; hides the HUD behind the title card
   selectTank(tankIndex); // applies livery/stats + title-screen stats card
   screens.setGhost(ghostEnabled); // Phase 14: ghost pill reflects the toggle
+  // Title-attract 6.4: streak pill reflects stored history at boot (null =
+  // never finished a race → no pill). finishRace() keeps it fresh after that.
+  screens.setStreak(loadStreak()?.count ?? null);
   touchInput.attach(); // safe now: world + phase exist for the onEnable callback
 
   // Phase 13: restore the persisted mode. Touch and gamepad devices are
@@ -986,10 +1238,104 @@ export function createGame(canvas: HTMLCanvasElement): Game {
     rig.camera.lookAt(tank.position.x, tank.position.y + 2, tank.position.z);
   }
 
-  /** Snap both active chase cams (used at countdown start). */
-  function snapChaseCamera(): void {
-    snapChaseCameraRig(player, rig1);
+  // --- Countdown camera blend (title-attract-mode D6) --------------------------
+  // The countdown sweeps the camera from wherever it is (attract flyover on
+  // the title, the previous chase pose on restart) into the exact chase pose
+  // the race expects at GO — smoothstep on countdown progress, no cut frame.
+
+  /** Blend source: the camera pose captured at countdown start. */
+  const blendFrom = {
+    pos: new THREE.Vector3(),
+    quat: new THREE.Quaternion(),
+    fov: BASE_FOV,
+  };
+  /** Blend target: the exact chase pose rig1 must hold at GO. */
+  const blendTo = {
+    pos: new THREE.Vector3(),
+    quat: new THREE.Quaternion(),
+  };
+  const blendM = new THREE.Matrix4();
+  const blendUp = new THREE.Vector3(0, 1, 0);
+  const blendLook = new THREE.Vector3();
+
+  /**
+   * Chase pose (position + orientation) the per-frame chase cam converges to
+   * for a tank — the same math snapChaseCameraRig applies directly. Matrix4
+   * .lookAt matches Object3D.lookAt for cameras (eye, target, up), so at
+   * blend end the camera quaternion is exactly what one chaseCameraRig frame
+   * would have produced.
+   */
+  function chasePoseOf(
+    tank: TankState,
+    out: { pos: THREE.Vector3; quat: THREE.Quaternion },
+  ): void {
+    fwdVec.set(Math.sin(tank.heading), 0, Math.cos(tank.heading));
+    out.pos.copy(tank.position).addScaledVector(fwdVec, -CAM_DIST).add(CAM_LIFT);
+    blendLook.set(tank.position.x, tank.position.y + 2, tank.position.z);
+    blendM.lookAt(out.pos, blendLook, blendUp);
+    out.quat.setFromRotationMatrix(blendM);
+  }
+
+  /**
+   * Countdown start: capture the current camera as the blend source and
+   * compute the chase pose rig1 lands on at GO. Replaces the old snap — the
+   * shared/main camera path blends; in 2P the right half keeps the instant
+   * P2 chase snap it always had.
+   */
+  function beginCountdownBlend(): void {
+    blendFrom.pos.copy(camera.position);
+    blendFrom.quat.copy(camera.quaternion);
+    blendFrom.fov = camera.fov;
+    chasePoseOf(player, blendTo);
+    // Race-phase smoothing continues from exactly this pose — no first-frame
+    // lurch once the race takes over at GO.
+    rig1.pos.copy(blendTo.pos);
+    rig1.shake = 0;
     if (world.twoPlayer && world.player2) snapChaseCameraRig(world.player2, rig2);
+  }
+
+  /**
+   * Per-frame countdown camera: smoothstep blend of position + quaternion
+   * from the captured pose to the chase pose, completing exactly at GO
+   * (clock >= GO_CLOCK_S clamps s to 1). The P2 rig (2P) keeps running its
+   * usual per-frame chase update — its tank is parked on the grid, so this
+   * only settles its FOV exactly like the old countdown did.
+   */
+  function countdownCamera(dt: number): void {
+    const k = Math.min(1, countdownClock / GO_CLOCK_S);
+    const s = k * k * (3 - 2 * k);
+    camera.position.lerpVectors(blendFrom.pos, blendTo.pos, s);
+    camera.quaternion.slerpQuaternions(blendFrom.quat, blendTo.quat, s);
+    const fov = blendFrom.fov + (BASE_FOV - blendFrom.fov) * s;
+    if (Math.abs(camera.fov - fov) > 0.001) {
+      camera.fov = fov;
+      camera.updateProjectionMatrix();
+    }
+    if (world.twoPlayer && world.player2) chaseCameraRig(world.player2, rig2, dt);
+  }
+
+  // --- Attract-mode flyover (title-attract-mode D6) ----------------------------
+
+  /**
+   * Title camera: a slow ride along the active circuit's spline — camera at
+   * point + (side offset, ~6u up), looking ~15u down the road. Loops by
+   * wrapping t; loadTrack retargets t=0 on track switches. Fog hides the
+   * distance and the side offset keeps the camera inside the outline bounds.
+   */
+  function flyoverCamera(dt: number): void {
+    flyoverT = (flyoverT + dt * FLYOVER_RATE) % 1;
+    const p = getPoint(track.points, flyoverT);
+    const tan = getTangent(track.points, flyoverT);
+    const len = Math.hypot(tan.x, tan.z) || 1;
+    const nx = tan.z / len; // right-hand normal in XZ (as the road builder)
+    const nz = -tan.x / len;
+    camera.position.set(
+      p.x + nx * FLYOVER_SIDE,
+      FLYOVER_HEIGHT,
+      p.z + nz * FLYOVER_SIDE,
+    );
+    const look = getPoint(track.points, flyoverT + flyoverLookDt);
+    camera.lookAt(look.x, 0, look.z);
   }
 
   function chaseCameraRig(tank: TankState, rig: CamRig, dt: number): void {
@@ -1058,6 +1404,249 @@ export function createGame(canvas: HTMLCanvasElement): Game {
     );
   }
 
+  // --- Skill score runtime (openspec skill-score 3.1) --------------------------
+  // Orchestration only: every rule lives in src/score.ts (design D1). One
+  // runtime per HUMAN tank, indexed by player slot (0 = P1, 1 = P2 in 2P —
+  // each human maps to their own split-screen half); AI tanks get none.
+
+  /** Center distance (u) below which two tanks count as touching this frame.
+   * There is no tank-tank collider, so contact is approximated from center
+   * distance (hull overlap); kept under NEAR_MISS_DIST so a grazing pass can
+   * still arm a near-miss candidate between "close" and "contact". */
+  const TANK_CONTACT_DIST = 2.6;
+
+  /** Stable pair keys for ScoreState.pairs, by roster slot (humans-first). */
+  const RIVAL_IDS = ["0", "1", "2", "3"];
+
+  function createScoreRuntime(): ScoreRuntime {
+    return {
+      state: createScoreState(),
+      payout: { points: 0, at: -1, kind: "drift" },
+    };
+  }
+
+  /** Runtime for a human tank; null for AI tanks and before the first race. */
+  function scoreRuntimeFor(tank: TankState): ScoreRuntime | null {
+    if (tank === player && scoreRuntimes.length > 0) return scoreRuntimes[0];
+    if (world.twoPlayer && tank === world.player2 && scoreRuntimes.length > 1) {
+      return scoreRuntimes[1];
+    }
+    return null;
+  }
+
+  /** Stamp the HUD pop marker (mutated in place — no per-award allocation). */
+  function markPayout(
+    rt: ScoreRuntime,
+    points: number,
+    kind: ScorePayoutKind,
+  ): void {
+    rt.payout.points = points;
+    rt.payout.at = world.raceTime;
+    rt.payout.kind = kind;
+    // Skill-score 3.4: one blip per payout, pitched by the live combo tier.
+    // Drift ticks (the only repeating payout) take the quieter/shorter
+    // variant. Silent no-op until initAudio() — see audio.ts blip().
+    sfx.score(rt.state.multiplier, kind === "drift");
+  }
+
+  /**
+   * Per-frame score advance, race phase only: combo decay + drift accrual per
+   * human, one near-miss arm/confirm per human-vs-rival pair (≤3 rivals each).
+   * Pure scalar math feeding score.ts: forward/lateral speeds projected off
+   * the tank's heading (same projection as the dust check in simulate()),
+   * near-miss speeds as velocity magnitudes, distance as XZ center distance,
+   * contact from TANK_CONTACT_DIST.
+   */
+  function advanceScores(dt: number): void {
+    const tanks = world.tanks;
+    for (let slot = 0; slot < scoreRuntimes.length; slot++) {
+      const tank = tanks[slot]; // humans-first roster: slot 0 = P1, 1 = P2
+      const rt = scoreRuntimes[slot];
+      comboDecay(rt.state, dt);
+
+      const fx = Math.sin(tank.heading);
+      const fz = Math.cos(tank.heading);
+      const forwardSpeed = tank.velocity.x * fx + tank.velocity.z * fz;
+      const lateralSpeed = tank.velocity.x * fz - tank.velocity.z * fx;
+      const driftPoints = driftTick(
+        lateralSpeed,
+        forwardSpeed,
+        tank.input.throttle > 0,
+        tank.spinTimer,
+        dt,
+        rt.state,
+      );
+      if (driftPoints > 0) markPayout(rt, driftPoints, "drift");
+
+      const mySpeed = tank.velocity.length();
+      for (let rival = 0; rival < tanks.length; rival++) {
+        if (rival === slot) continue;
+        const other = tanks[rival];
+        const dx = other.position.x - tank.position.x;
+        const dz = other.position.z - tank.position.z;
+        const distSq = dx * dx + dz * dz;
+        const res = applyNearMiss(
+          Math.sqrt(distSq),
+          mySpeed,
+          other.velocity.length(),
+          distSq < TANK_CONTACT_DIST * TANK_CONTACT_DIST,
+          RIVAL_IDS[rival],
+          world.raceTime,
+          rt.state,
+        );
+        if (res.award) markPayout(rt, res.points, "near-miss");
+      }
+    }
+  }
+
+  // --- Perfect start (reward-loop 4.1) -----------------------------------------
+  // Design D5: the launch is judged on the PRESS moment, not on hold-at-GO —
+  // a fresh accelerate press inside [GO−0.40s, GO+0.05s] pays; holding from
+  // before the window is jumping the gun and pays nothing. TankInput has no
+  // discrete press event, so throttle press edges (0→1) are sampled here per
+  // human while the launch watch is armed: through the countdown (clock =
+  // countdownClock, GO at GO_CLOCK_S) and into the race's +0.05s late half
+  // (clock = world.raceTime, already GO-relative).
+
+  /** Countdown-clock time of each human's most-recent accelerate press (null
+   * = no unjudged press yet). Index = player slot (0 = P1, 1 = P2). */
+  const launchPressAt: Array<number | null> = [];
+  /** Previous sample's merged throttle per human slot — the edge detector. */
+  const launchPrevThrottle: number[] = [];
+  /** Per human slot: this race's perfect start has been awarded — guards the
+   * late watch against paying one human twice. */
+  const launchJudged: boolean[] = [];
+  /** True from countdown start until the window's late edge has passed. */
+  let launchWatchArmed = false;
+
+  /** Merged accelerate axis for human slot `slot` — the exact merge simulate()
+   * uses to drive that tank (P1: keyboard + touch + gamepad; P2: arrows). */
+  function humanThrottle(slot: number): number {
+    if (slot === 0) {
+      return Math.max(
+        input.read().throttle,
+        touchInput.read().throttle,
+        gamepadInput.read().throttle,
+      );
+    }
+    return world.twoPlayer ? input.read2().throttle : 0;
+  }
+
+  /**
+   * Per-frame press-edge sampling. A 0→1 throttle transition stamps the
+   * human's most-recent press with `clock`; holding merely keeps the old
+   * stamp — only a fresh edge can qualify, and re-pressing overwrites it.
+   */
+  function trackLaunchPresses(clock: number): void {
+    for (let slot = 0; slot < launchPressAt.length; slot++) {
+      const throttle = humanThrottle(slot);
+      if (throttle > 0 && launchPrevThrottle[slot] <= 0) {
+        launchPressAt[slot] = clock;
+      }
+      launchPrevThrottle[slot] = throttle;
+    }
+  }
+
+  /** Pay one human's perfect start: launch boost on the tank, banner, sting,
+   * and +50 × multiplier through the normal award pipeline (HUD pop + blip). */
+  function awardPerfectStart(slot: number): void {
+    launchJudged[slot] = true;
+    const tank = world.tanks[slot]; // humans-first roster
+    tank.boostTimer = LAUNCH_BOOST_S;
+    tank.boostMultiplier = LAUNCH_BOOST_MULT;
+    screens.flashBanner("PERFECT START!");
+    sfx.launch();
+    const rt = scoreRuntimes[slot];
+    if (rt) {
+      markPayout(
+        rt,
+        awardEvent(PERFECT_START_POINTS, rt.state),
+        "perfect-start",
+      );
+    }
+  }
+
+  /**
+   * Judge the early half of the window at the GO frame: countdown presses are
+   * stamped on the countdown clock, so the offset from GO is press−GO_CLOCK_S.
+   * All countdown stamps die here — past GO only a fresh race-phase press can
+   * qualify (handled by watchLaunchWindow).
+   */
+  function judgeCountdownLaunches(): void {
+    for (let slot = 0; slot < launchPressAt.length; slot++) {
+      const press = launchPressAt[slot];
+      launchPressAt[slot] = null;
+      if (press !== null && isPerfectStart(press - GO_CLOCK_S)) {
+        awardPerfectStart(slot);
+      }
+    }
+  }
+
+  /**
+   * Race-side late half: fresh presses within +PERFECT_START_LATE_S of GO
+   * still pay (raceTime is GO-relative); once the window has closed the watch
+   * disarms and the mechanic is settled for this race.
+   */
+  function watchLaunchWindow(): void {
+    if (!launchWatchArmed) return;
+    trackLaunchPresses(world.raceTime);
+    for (let slot = 0; slot < launchPressAt.length; slot++) {
+      const press = launchPressAt[slot];
+      if (press === null || launchJudged[slot]) continue;
+      if (isPerfectStart(press)) awardPerfectStart(slot);
+    }
+    if (world.raceTime > PERFECT_START_LATE_S) launchWatchArmed = false;
+  }
+
+  // --- One-time hints: crate + shield (reward-loop 5.4) ------------------------
+  // Same teach-once-per-profile pattern as the perfect-start tip above, but
+  // the triggers live mid-race: both checks run ONLY in the race phase
+  // (simulate's driving branch, human tanks only), are single cheap
+  // distance/HP comparisons per frame, latch OFF before toasting so a tip can
+  // never fire twice in one race, and never block input (screens.toast is
+  // fire-and-forget).
+
+  /** Crate-tip proximity radius (u) from a crate anchor. Generous on purpose:
+   * covers the crates' ±2.5u side offset so the tip lands just before pickup. */
+  const CRATE_HINT_RADIUS_SQ = 7 * 7;
+  /** Shield-tip HP fraction — the exact low-HP threshold the HUD vignette
+   * uses (the hud?.setLowHp call in simulate()); keep the two in sync. */
+  const SHIELD_HINT_LOW_HP_FRACTION = 0.3;
+
+  /** Per-race armed flags: false = already fired this race, so the per-frame
+   * checks stay dead until beginCountdown() re-arms them (only when the
+   * profile's localStorage flag is still unset). */
+  let crateHintArmed = false;
+  let shieldHintArmed = false;
+  /** Previous frame's low-HP state per human slot — the crossing edge. */
+  const shieldHintPrevLow: boolean[] = [];
+
+  /** FIRST time any human drives near a crate spot this profile → toast. */
+  function checkCrateHint(tank: TankState): void {
+    for (const c of crateAnchors) {
+      const dx = tank.position.x - c.x;
+      const dz = tank.position.z - c.z;
+      if (dx * dx + dz * dz <= CRATE_HINT_RADIUS_SQ) {
+        crateHintArmed = false; // latch before toasting — never twice
+        markHintShown("crate");
+        screens.toast("TIP: GRAB CRATES FOR POWER-UPS");
+        return;
+      }
+    }
+  }
+
+  /** FIRST time any human's HP crosses the low threshold while this circuit
+   * carries crates (the only shield source) → shield tip toast. */
+  function checkShieldHint(tank: TankState, slot: number): void {
+    const lowNow = tank.hp <= tank.maxHp * SHIELD_HINT_LOW_HP_FRACTION;
+    if (lowNow && !shieldHintPrevLow[slot] && track.def.crateTs.length > 0) {
+      shieldHintArmed = false; // latch before toasting — never twice
+      markHintShown("shield");
+      screens.toast("TIP: SHIELDS BLOCK DAMAGE — GRAB ONE WHEN LOW");
+    }
+    shieldHintPrevLow[slot] = lowNow;
+  }
+
   function beginCountdown(): void {
     countdownClock = 0;
     countdownStep = -1;
@@ -1066,6 +1655,33 @@ export function createGame(canvas: HTMLCanvasElement): Game {
     // first sample, so new instances (not clears) start every race clean;
     // odometers zero and stale wrong-way / low-HP HUD state drops off.
     const humans = humanCount();
+    // Skill score: fresh runtime per human every race (slot 0 = P1, 1 = P2).
+    scoreRuntimes.length = 0;
+    for (let i = 0; i < humans; i++) scoreRuntimes.push(createScoreRuntime());
+    // Perfect start (4.1): fresh per-human press watch every race.
+    launchPressAt.length = 0;
+    launchPrevThrottle.length = 0;
+    launchJudged.length = 0;
+    for (let i = 0; i < humans; i++) {
+      launchPressAt.push(null);
+      launchPrevThrottle.push(0);
+      launchJudged.push(false);
+    }
+    launchWatchArmed = true;
+    // One-time hint (4.2): the first countdown a profile ever sees teaches the
+    // launch timing; the flag is stored immediately so a mid-countdown
+    // refresh can't show it twice.
+    if (!hintShown("perfect-start")) {
+      markHintShown("perfect-start");
+      screens.toast("TIP: HIT THE GAS JUST BEFORE GO FOR A PERFECT START");
+    }
+    // One-time hints (reward-loop 5.4): arm this race's crate/shield tips
+    // only when their profile flag is still unset — each teaches exactly once
+    // per profile, across sessions.
+    crateHintArmed = !hintShown("crate");
+    shieldHintArmed = !hintShown("shield");
+    shieldHintPrevLow.length = 0;
+    for (let i = 0; i < humans; i++) shieldHintPrevLow.push(false);
     wrongWayDetectors.length = 0;
     wrongWayArmed.length = 0;
     positionTrackers.length = 0;
@@ -1091,7 +1707,7 @@ export function createGame(canvas: HTMLCanvasElement): Game {
       world.twoPlayer ? "P1 VS P2 — READY" : `${playerTankDef().name} — READY`,
     );
     setPhase("countdown");
-    snapChaseCamera(); // spec: snap straight to the chase cam on Enter
+    beginCountdownBlend(); // D6: capture flyover pose → blend to chase by GO
     // Drop any fire presses queued on the title/results screens (e.g. the
     // Enter press that started this race must not fire P2's cannon at GO).
     input.consumeFire();
@@ -1230,6 +1846,25 @@ export function createGame(canvas: HTMLCanvasElement): Game {
     }
     if (newBest.lap || newBest.total) storeBestTimes(track.def.id, best);
 
+    // Skill-score 3.5: best score per track. 2P policy: the HIGHEST human
+    // score of the race is the record candidate — one shared per-track record
+    // keeps whoever's better run (AI tanks never qualify; they have no score
+    // runtime). Callout semantics match the best times exactly: a first-ever
+    // record also celebrates. Only a positive score is eligible — a zero-point
+    // finish records nothing (no baseline, no celebration) so "NEW BEST
+    // SCORE!" can never fire for a race that earned nothing.
+    const raceBestScore = scoreRuntimes.reduce(
+      (max, rt) => Math.max(max, rt.state.score),
+      0,
+    );
+    if (raceBestScore > 0) {
+      const storedScore = loadBestScore(track.def.id);
+      if (storedScore === null || raceBestScore > storedScore) {
+        storeBestScore(track.def.id, raceBestScore);
+        newBest.score = true;
+      }
+    }
+
     // Phase 14: store P1's recorded lap when it beat what was previously on
     // disk (P1-only by design — the ghost always replays P1's line, even in
     // 2P where P2 may hold the actual best-lap record). Reload so the next
@@ -1247,11 +1882,53 @@ export function createGame(canvas: HTMLCanvasElement): Game {
       ghostData = loadGhost(track.def.id);
     }
 
+    // Reward-loop 5.3: medal ladder — single races ONLY. A championship race
+    // records times but never awards, celebrates or persists medals. Each
+    // HUMAN finisher is judged on their own total time; in 2P every human
+    // keeps their own row medal, while the persisted per-track record (and
+    // the one-shot fanfare) use the best human medal of the race.
+    const medals = new Map<Racer, Medal>(); // human racers that earned a tier
+    if (!champ) {
+      let raceBestMedal: Medal | null = null;
+      for (const racer of world.racers) {
+        if (!isHumanTank(racer.tank) || racer.finishTime === null) continue;
+        const medal = medalFor(racer.finishTime, track.def.medalTimes);
+        if (!medal) continue;
+        medals.set(racer, medal);
+        if (
+          raceBestMedal === null ||
+          MEDAL_RANK[medal] > MEDAL_RANK[raceBestMedal]
+        ) {
+          raceBestMedal = medal;
+        }
+      }
+      if (raceBestMedal !== null) {
+        sfx.medal(); // one fanfare per race, at whatever tier was reached
+        const storedMedal = loadMedal(track.def.id);
+        // Higher replaces lower; equal stays — silver never downgrades gold.
+        if (
+          storedMedal === null ||
+          MEDAL_RANK[raceBestMedal] > MEDAL_RANK[storedMedal]
+        ) {
+          storeMedal(track.def.id, raceBestMedal);
+        }
+      }
+    }
+
+    // Title-attract 6.4: every finished race (any mode) advances the play
+    // streak. Display-only — the call updates storage + the title pill.
+    advanceStreak();
+
     // Phase 15: championship scoring — points/wins/times recorded BEFORE the
     // overlay builds so the standings sidebar reflects this race's awards.
     const champView = champ ? recordChampRace(finishingOrder()) : undefined;
 
-    screens.showResults(buildResultRows(), track.def.name, newBest, champView);
+    screens.showResults(
+      buildResultRows(medals),
+      track.def.name,
+      newBest,
+      champView,
+    );
   }
 
   /** Finished racers by time, then unfinished by track progress. */
@@ -1266,9 +1943,16 @@ export function createGame(canvas: HTMLCanvasElement): Game {
     });
   }
 
-  function buildResultRows() {
+  /** Rows for the results card. `medals` carries the single-race tiers
+   * computed in finishRace() (empty in championship mode → no medal chips). */
+  function buildResultRows(medals: Map<Racer, Medal>) {
     const order = finishingOrder();
     const humans = humanCount();
+    // Reward-loop 5.1: each finisher's gap is to the finisher directly above
+    // (finishingOrder puts all finishers first, in time order, so chaining a
+    // `prev` stamp gives exactly that). The winner keeps just the total;
+    // non-finishers keep the em-dash time and never show a gap.
+    let prevFinish: number | null = null;
     return order.map((racer) => {
       const isP1 = racer.tank === player;
       const isP2 = world.twoPlayer && racer.tank === world.player2;
@@ -1288,13 +1972,20 @@ export function createGame(canvas: HTMLCanvasElement): Game {
             ? `#${ai.hullColor.toString(16).padStart(6, "0")}`
             : "#888888";
       }
+      const gap =
+        racer.finishTime !== null && prevFinish !== null
+          ? formatGap(racer.finishTime - prevFinish)
+          : undefined;
+      if (racer.finishTime !== null) prevFinish = racer.finishTime;
       return {
         name,
         color,
         isPlayer: isP1,
         isPlayerTwo: isP2, // Phase 13: P2's row highlighted orange
+        medal: medals.get(racer),
         time:
           racer.finishTime !== null ? formatRaceTime(racer.finishTime) : "—",
+        gap,
         best:
           racer.progress.bestLap !== null
             ? formatRaceTime(racer.progress.bestLap)
@@ -1463,6 +2154,10 @@ export function createGame(canvas: HTMLCanvasElement): Game {
           }
           // Idempotent classList.toggle inside; respawn refills hp → clears.
           hud?.setLowHp(tank, tank.hp <= tank.maxHp * 0.3);
+          // Reward-loop 5.4 one-time tips (crate/shield — hint block above):
+          // race phase only, humans only, latched, fire-and-forget toasts.
+          if (crateHintArmed) checkCrateHint(tank);
+          if (shieldHintArmed) checkShieldHint(tank, i);
         }
       }
     }
@@ -1472,6 +2167,8 @@ export function createGame(canvas: HTMLCanvasElement): Game {
       // event above — immune to progress-reset ordering.
       ghostRecorder.observe(dt, player.position.x, player.position.z, player.heading);
       updateStandings(world);
+      // Skill score: combo decay + drift ticks + near-miss pairs, race only.
+      advanceScores(dt);
       // Phase 6: position callouts once standings settle. raceTime is the
       // race clock (a pause stops simulate, freezing it), so the trackers'
       // cooldown holds; null means nothing to show this frame.
@@ -1690,10 +2387,11 @@ export function createGame(canvas: HTMLCanvasElement): Game {
       if (paused) return;
       switch (world.phase) {
         case "title":
-          titleCamera(dt); // slow orbit; tanks idle at the grid
+          flyoverCamera(dt); // attract ride along the circuit; tanks idle at the grid
           break;
         case "countdown":
           countdownClock += dt;
+          if (launchWatchArmed) trackLaunchPresses(countdownClock);
           {
             const step = Math.min(
               Math.floor(countdownClock / COUNTDOWN_STEP),
@@ -1710,6 +2408,7 @@ export function createGame(canvas: HTMLCanvasElement): Game {
                 ); // Phase 7/13
                 setPhase("race"); // timer starts exactly at GO
                 goHideTimer = 0.8; // let "GO!" linger briefly
+                judgeCountdownLaunches(); // perfect start: early window half closes at GO
               } else {
                 sfx.beep();
               }
@@ -1721,7 +2420,7 @@ export function createGame(canvas: HTMLCanvasElement): Game {
           weapons.update(world, dt);
           juice.update(dt);
           powerups.update(world, dt);
-          chaseCamera(dt);
+          countdownCamera(dt); // D6: blend into the chase pose, lands at GO
           updateEngine(0, false);
           break;
         case "race":
@@ -1730,6 +2429,7 @@ export function createGame(canvas: HTMLCanvasElement): Game {
             goHideTimer -= dt;
             if (goHideTimer <= 0) screens.hideCountdown();
           }
+          watchLaunchWindow(); // perfect start: late half (+0.05s past GO)
           simulate(dt, true);
           updateEngine(player.velocity.length() / MAX_SPEED, true);
           break;

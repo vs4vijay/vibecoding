@@ -2,6 +2,8 @@
 // One active scene + a separate overlay stack; Pause rides the overlay stack so
 // it never becomes a scene and the battle scene beneath stays mounted (spec §4).
 // Transitions are a 150 ms fade on the shared #ui host.
+import type { Mapper } from "../input/mapper";
+import type { Atlas } from "../render/types";
 
 export interface Scene {
   /** Called when the scene becomes active (mount/reveal); ctx present once the
@@ -17,6 +19,13 @@ export interface Scene {
 export interface SceneCtx {
   sm: SceneManager;
   audio: AudioBridge;
+  /** The one live key-binding mapper created at boot (design D3): gameplay,
+   * menus, the remap overlay and the Controls screen all read it. */
+  bindings: Mapper;
+  /** Fighters atlas preloaded at boot (design D4 portraits) so select can
+   * blit `<charId>_idle` at scene build. Null when the preload failed —
+   * scenes apply the magenta-fallback art policy. */
+  fighters: Atlas | null;
   goto(title: "title" | "mode" | "select" | "stage-select" | "battle" | "results", arg?: unknown): void;
   /** Payload delivered by the most recent goto() — set by createSceneCtx; scenes read it in enter(). */
   gotoArg: unknown;
@@ -28,6 +37,8 @@ export interface AudioBridge {
   onEvent(e: unknown): void;
   playMusic(stageId: string): void;
   toggleMute(): boolean;
+  /** Current mute flag, so toggles can paint their initial label (D6). */
+  isMuted?(): boolean;
 }
 
 const FADE_MS = 150;

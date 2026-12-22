@@ -18,7 +18,7 @@ import type { PGlite } from '@electric-sql/pglite';
 const SSL_REQUEST = 80877103;
 const CANCEL_REQUEST = 80877102;
 /** A connection that takes the session and then goes silent is evicted. */
-const HOLD_TIMEOUT_MS = 30_000;
+const DEFAULT_HOLD_TIMEOUT_MS = 30_000;
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -68,12 +68,17 @@ type Connection = {
 export type WireServerOptions = {
   db: PGlite;
   host: string;
+  /** 0 picks a free port; read it from `server.address()`. */
   port: number;
+  /** Milliseconds a connection may hold the session without sending anything (an open transaction). */
+  holdTimeoutMs?: number;
   log?: (message: string) => void;
 };
 
 export type WireServer = {
   server: Server;
+  /** The bound port. */
+  port: number;
   /** Close client sockets and stop listening. Does not close the PGlite instance. */
   close: () => Promise<void>;
 };
@@ -106,6 +111,7 @@ function routeReply(reply: Uint8Array) {
 
 export function startWireServer(options: WireServerOptions): Promise<WireServer> {
   const { db, host, port } = options;
+  const holdTimeoutMs = options.holdTimeoutMs ?? DEFAULT_HOLD_TIMEOUT_MS;
   const log = options.log ?? ((message: string) => console.error(message));
   const connections = new Set<Connection>();
   let nextId = 1;
@@ -141,9 +147,14 @@ export function startWireServer(options: WireServerOptions): Promise<WireServer>
     if (holdTimer) clearTimeout(holdTimer);
     holdTimer = setTimeout(() => {
       if (owner !== conn) return;
-      log(`[db] connection ${conn.id} held the session idle for ${HOLD_TIMEOUT_MS / 1000}s; closing it`);
+      log(
+        `[db] connection ${conn.id} sat in an open transaction for ${holdTimeoutMs / 1000}s while ` +
+          `${waiters.length} other connection(s) waited; closing it. PGlite is one session: a ` +
+          `transaction blocks every other connection until it ends, so never await another ` +
+          `connection (or an HTTP call into this app) inside one.`
+      );
       conn.socket.destroy();
-    }, HOLD_TIMEOUT_MS);
+    }, holdTimeoutMs);
   }
 
   async function drain(conn: Connection) {
@@ -157,7 +168,9 @@ export function startWireServer(options: WireServerOptions): Promise<WireServer>
         const message = conn.pending.shift()!;
         const type = String.fromCharCode(message[0]);
         if (type === 'X') {
+          // Terminate. Hand the session on now rather than when the socket finishes closing.
           conn.socket.end();
+          if (!conn.inCycle && conn.txStatus === 'I') release(conn);
           break;
         }
         // LISTEN arrives as a simple query or as a Parse (statement name, then SQL).
@@ -258,8 +271,10 @@ export function startWireServer(options: WireServerOptions): Promise<WireServer>
     server.once('error', reject);
     server.listen(port, host, () => {
       server.off('error', reject);
+      const address = server.address();
       resolve({
         server,
+        port: typeof address === 'object' && address ? address.port : port,
         close: async () => {
           for (const conn of connections) conn.socket.destroy();
           await new Promise<void>((done) => server.close(() => done()));

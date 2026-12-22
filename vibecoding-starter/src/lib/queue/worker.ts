@@ -1,12 +1,26 @@
 import { randomUUID } from 'node:crypto';
 import { IQueue, Job, TaskRegistry, WorkerOptions } from './types';
 
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** The text stored in `last_error`. Validation errors (Zod and alike) list their issues instead of dumping JSON. */
+function describeError(error: unknown): string {
+  if (error && typeof error === 'object' && 'issues' in error && Array.isArray(error.issues)) {
+    const issues = error.issues as Array<{ path?: PropertyKey[]; message?: string }>;
+    return `Invalid payload: ${issues
+      .map((issue) => `${issue.path?.length ? issue.path.join('.') : '(root)'}: ${issue.message ?? 'invalid'}`)
+      .join('; ')}`;
+  }
+  return error instanceof Error ? error.message : String(error);
+}
+
 export class Worker {
   private readonly queue: IQueue;
   private readonly tasks: TaskRegistry;
   private readonly workerId = `worker_${randomUUID()}`;
   private readonly pollInterval: number;
   private readonly concurrency: number;
+  private readonly shutdownTimeout: number;
   private readonly activeJobs = new Set<Promise<void>>();
   private claiming = 0;
   private running = false;
@@ -18,6 +32,7 @@ export class Worker {
     this.tasks = tasks;
     this.pollInterval = options.pollInterval ?? 1000;
     this.concurrency = options.concurrency ?? 5;
+    this.shutdownTimeout = options.shutdownTimeout ?? 30_000;
   }
 
   async start(): Promise<void> {
@@ -38,7 +53,11 @@ export class Worker {
     this.poll();
   }
 
-  /** Stop claiming new jobs and wait for the ones in flight to finish. */
+  /**
+   * Stop claiming new jobs and wait for the ones in flight to finish. Jobs still
+   * running after `shutdownTimeout` are left `active`; they run again once their
+   * lock goes stale.
+   */
   async stop(): Promise<void> {
     if (!this.running) return;
     this.running = false;
@@ -50,8 +69,13 @@ export class Worker {
     if (this.activeJobs.size > 0) {
       console.log(`🛑 Waiting for ${this.activeJobs.size} active job(s) to finish...`);
     }
+    const deadline = Date.now() + this.shutdownTimeout;
     while (this.claiming > 0 || this.activeJobs.size > 0) {
-      await new Promise((resolve) => setTimeout(resolve, 50));
+      if (Date.now() >= deadline) {
+        console.warn(`⚠️  Giving up on ${this.activeJobs.size} job(s) after ${this.shutdownTimeout}ms; they will be reclaimed`);
+        break;
+      }
+      await sleep(50);
     }
 
     console.log('✅ Worker stopped');
@@ -75,8 +99,8 @@ export class Worker {
       try {
         job = await this.queue.claimJob(this.workerId);
       } catch (error) {
-        console.error('Failed to claim job:', error);
-        return;
+        console.error('Failed to claim job:', error instanceof Error ? error.message : error);
+        return; // the next poll tries again
       } finally {
         this.claiming--;
       }
@@ -93,20 +117,27 @@ export class Worker {
 
   private async run(job: Job): Promise<void> {
     try {
-      if (!Object.hasOwn(this.tasks, job.taskIdentifier)) {
+      const handler = Object.hasOwn(this.tasks, job.taskIdentifier) ? this.tasks[job.taskIdentifier] : undefined;
+      if (!handler) {
         throw new Error(`No handler registered for task: ${job.taskIdentifier}`);
       }
-
-      await this.tasks[job.taskIdentifier](job.payload, job);
-      await this.queue.completeJob(job.id);
-      console.log(`✅ Job completed: ${job.id} (${job.taskIdentifier})`);
+      await handler(job.payload, job);
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      console.error(`❌ Job failed: ${job.id} (attempt ${job.attempts}/${job.maxAttempts}):`, message);
-
+      const message = describeError(error);
+      console.error(`❌ Job failed: ${job.id} (${job.taskIdentifier}, attempt ${job.attempts}/${job.maxAttempts}):`, message);
       await this.queue.failJob(job.id, message).catch((failError) => {
         console.error(`Failed to record failure for job ${job.id}:`, failError);
       });
+      return;
+    }
+
+    try {
+      await this.queue.completeJob(job.id);
+      console.log(`✅ Job completed: ${job.id} (${job.taskIdentifier})`);
+    } catch (error) {
+      // The task ran but the result was not recorded; the job stays active and runs
+      // again once its lock goes stale. Tasks must tolerate that.
+      console.error(`Failed to record completion for job ${job.id}; it will run again:`, error);
     }
   }
 }

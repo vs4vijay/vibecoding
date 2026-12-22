@@ -2,12 +2,12 @@ import { randomUUID } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { errorResponse, parsePagination } from '@/lib/api';
-import { executeQuery } from '@/lib/db';
+import { executeQuery, withTransaction } from '@/lib/db';
 import { queue } from '@/lib/queue';
 
 const createItemSchema = z.object({
   name: z.string().min(1).max(255),
-  description: z.string().optional(),
+  description: z.string().nullable().optional(),
   processInBackground: z.boolean().optional().default(true),
 });
 
@@ -44,20 +44,23 @@ export async function GET(request: NextRequest) {
 
 /**
  * POST /api/items
- * Create a new item and optionally enqueue background processing
+ * Create a new item and optionally enqueue background processing.
+ * The item and its job are committed together: no item without its job, no job for a missing item.
  */
 export async function POST(request: NextRequest) {
   try {
     const data = createItemSchema.parse(await request.json());
 
-    const [item] = await executeQuery<{ id: string }>(
-      `INSERT INTO items (id, name, description) VALUES ($1, $2, $3) RETURNING *`,
-      [randomUUID(), data.name, data.description ?? null]
-    );
-
-    if (data.processInBackground) {
-      await queue.enqueue('process-item', { itemId: item.id });
-    }
+    const item = await withTransaction(async () => {
+      const [item] = await executeQuery<{ id: string }>(
+        `INSERT INTO items (id, name, description) VALUES ($1, $2, $3) RETURNING *`,
+        [randomUUID(), data.name, data.description ?? null]
+      );
+      if (data.processInBackground) {
+        await queue.enqueue('process-item', { itemId: item.id });
+      }
+      return item;
+    });
 
     return NextResponse.json(
       {

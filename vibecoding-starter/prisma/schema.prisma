@@ -1,3 +1,6 @@
+// Documentation mirror of src/lib/schema.ts (the source of truth), used only by
+// Prisma Studio. Never query through the Prisma client and never run Prisma migrations.
+
 generator client {
   provider = "prisma-client-js"
 }
@@ -8,11 +11,11 @@ datasource db {
 }
 
 model Item {
-  id          String   @id @default(cuid())
+  id          String   @id
   name        String
   description String?
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz
+  updatedAt   DateTime @default(now()) @map("updated_at") @db.Timestamptz
 
   @@map("items")
 }
@@ -20,7 +23,7 @@ model Item {
 model Job {
   id              String    @id
   taskIdentifier  String    @map("task_identifier")
-  payload         Json      @default("{}")
+  payload         Json      @default("{}") @db.JsonB
   status          String    @default("pending")
   priority        Int       @default(0)
   runAt           DateTime  @default(now()) @map("run_at") @db.Timestamptz
@@ -36,6 +39,15 @@ model Job {
   queue           String?
 
   @@map("jobs")
-  @@index([status, runAt])
-  @@index([priority, runAt])
+  // The real indexes are partial (WHERE status = 'pending' / 'active'), which Prisma cannot express.
+  @@index([priority(sort: Desc), runAt], map: "jobs_claim_idx")
+  @@index([lockedAt], map: "jobs_active_locked_at_idx")
+  @@index([createdAt(sort: Desc)], map: "jobs_created_at_idx")
+}
+
+model SchemaMigration {
+  name      String   @id
+  appliedAt DateTime @default(now()) @map("applied_at") @db.Timestamptz
+
+  @@map("schema_migrations")
 }

@@ -99,6 +99,8 @@ export interface AudioEngine {
   playMusic(stageId: string): void;
   /** Flip the mute flag, persist it under tiny.muted, return the new state. */
   toggleMute(): boolean;
+  /** Current mute flag (UI paints the toggle's initial label from it). */
+  isMuted(): boolean;
   /** Resume the suspended context and lazily decode every buffer (first gesture). */
   unlock(): Promise<void>;
 }
@@ -260,6 +262,8 @@ export function createAudio(deps: { storage?: StorageLike } = {}): AudioEngine {
       if (master !== undefined) master.gain.value = muted ? 0 : 1;
       return muted;
     },
+
+    isMuted: () => muted,
 
     unlock,
   };

@@ -1,0 +1,46 @@
+{
+  "task": "7.1 full-circuit sweep",
+  "date": "2026-10-03",
+  "config": {
+    "viewport": "1280x800",
+    "browser": "playwright-cli chromium (headless), session g7",
+    "server": "bun run dev (http://localhost:7443/)",
+    "autopilot": "teleport player along track.table.points, 40 pts/110ms tick, zero velocity, re-centered + heading to next point",
+    "lapConfig": "TOTAL_LAPS = 3 (src/track.ts:241); HUD lap readout confirmed 'LAP 2/3' mid-race and 'LAP 3/3' at finish on every track"
+  },
+  "tracks": {
+    "DUST BOWL": {
+      "run": "verify-71-track.js",
+      "midRace": "71-hud-dust-bowl.png",
+      "results": "71-results-dust-bowl.png",
+      "hudChecks": "speed/lap/pos/health in viewport, zero pairwise overlap, notch overlay repeating-linear-gradient present, vignette element present, lapText 'LAP 2/3'",
+      "resultsChecks": "4 rows, player row 'result-row player winner', 2 zebra stripes, callouts ['NEW BEST LAP! · NEW BEST TOTAL!', 'GOLD MEDAL']",
+      "console": "0 errors, 1 warning (pre-existing THREE.WebGLShadowMap PCFSoftShadowMap deprecation), unexpected=[]"
+    },
+    "CANYON RUN": {
+      "run": "verify-71-canyon-run.js",
+      "midRace": "71-hud-canyon-run.png",
+      "results": "71-results-canyon-run.png",
+      "hudChecks": "same as DUST BOWL — all pass",
+      "resultsChecks": "same as DUST BOWL — all pass",
+      "console": "0 errors, only pre-existing PCFSoftShadowMap warning"
+    },
+    "GLACIER LOOP": {
+      "run": "verify-71-glacier-loop.js",
+      "midRace": "71-hud-glacier-loop.png",
+      "results": "71-results-glacier-loop.png",
+      "hudChecks": "same as DUST BOWL — all pass (brightest snow dressing; dark panel backing keeps all readouts legible)",
+      "resultsChecks": "same as DUST BOWL — all pass",
+      "console": "0 errors, only pre-existing PCFSoftShadowMap warning"
+    },
+    "METRO RUSH": {
+      "run": "verify-71-metro-rush.js",
+      "midRace": "71-hud-metro-rush.png",
+      "results": "71-results-metro-rush.png",
+      "hudChecks": "same as DUST BOWL — all pass (darkest neon-night dressing; framed plaques read clearly)",
+      "resultsChecks": "same as DUST BOWL — all pass",
+      "console": "0 errors, only pre-existing PCFSoftShadowMap warning"
+    }
+  },
+  "outcome": "PASS — every track ran countdown -> 3 laps -> results end-to-end with the restyled HUD/cards; no integration regressions found; no fixes needed"
+}

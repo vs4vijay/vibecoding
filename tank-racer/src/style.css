@@ -1,7 +1,184 @@
+/* --- Design tokens ----------------------------------------------------------- */
+
+:root {
+  /* Spacing scale */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+
+  /* HUD edge inset */
+  --inset-edge: 24px;
+
+  /* Type scale (clamps mirror the mobile @media rules already in this file) */
+  --text-caption: clamp(11px, 2.6vw, 14px);
+  --text-body: clamp(14px, 3.5vw, 20px);
+  --text-heading: clamp(20px, 5.5vw, 34px);
+  --text-display: clamp(34px, 9vw, 72px);
+
+  /* Panels: the .title-card/.results-card treatment. AAA-ui-overhaul 1.2
+   * deepens --panel-bg to ~0.78 alpha so every panel keeps a dark backing
+   * over the brightest circuits (sand, snow, neon); the gradient stops below
+   * carry the layered fill on the chamfered cards. --panel-border/-radius/
+   * -shadow are retained unchanged for the token-adoption pass (the chamfered
+   * cards replace the drawn border with the edge-highlight system and the
+   * box-shadow with a drop-shadow filter, but nothing that consumed these
+   * token names is broken). */
+  --panel-bg: rgba(8, 12, 19, 0.78);
+  --panel-border: 3px solid rgba(255, 255, 255, 0.75);
+  --panel-radius: 12px;
+  --panel-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+
+  /* Layered panel fill (design D2): subtle top-to-bottom gradient over the
+   * deepened --panel-bg base. Alphas hover just above the --panel-bg floor
+   * so the mean backing stays dark over sand/snow backdrops. */
+  --panel-bg-top: rgba(17, 24, 36, 0.8);
+  --panel-bg-bottom: rgba(6, 9, 14, 0.84);
+
+  /* Hairline edge highlight (design D2): a top-lit gradient ring drawn on the
+   * panel's ::before inset layer — bright along the top/upper edges, fading
+   * toward the bottom, like light catching a beveled metal edge. */
+  --panel-edge: rgba(255, 255, 255, 0.5);
+  --panel-edge-dim: rgba(255, 255, 255, 0.1);
+
+  /* Depth for clipped shapes (design D2): clip-path clips box-shadows, so
+   * chamfered panels cast their shadow through filter: drop-shadow() instead.
+   * Full filter value — consume as `filter: var(--panel-drop-shadow)`. */
+  --panel-drop-shadow: drop-shadow(0 10px 24px rgba(0, 0, 0, 0.5));
+
+  /* Chamfer scale steps (design D2): cut-corner sizes for the panel utility
+   * classes. --chamfer is the active size (card scale by default); utilities
+   * re-point it at their step, and .hud-half halves the whole scale.
+   * 6.1 phone steps (recorded per design D6): the ≤700px media block below
+   * re-points the whole scale down one step — card 12 / plaque 7 / button 5 /
+   * gauge 5 — with .hud-half re-pointed at 7 / 4 / 3 / 3 inside the same
+   * query. Decorative cuts shrink; content never moves. */
+  --chamfer-card: 18px;
+  --chamfer-plaque: 10px;
+  --chamfer-button: 8px;
+  --chamfer: var(--chamfer-card);
+
+  /* Gauge chamfer + segment period (AAA-ui-overhaul 2.2): the health bar is
+   * smaller than any plaque, so it gets its own step between button and a
+   * hairline; --health-notch is the px period the notch overlay repeats at.
+   * .hud-half re-points both at half scale. */
+  --chamfer-gauge: 7px;
+  --health-notch: 18px;
+
+  /* Controlled accent glows (1.2): full box-shadow values so selection/armed/
+   * celebration states can compose them directly. Gold = celebration, cyan =
+   * P1/selection, orange = P2. */
+  --glow-gold: 0 0 16px rgba(255, 210, 61, 0.45);
+  --glow-cyan: 0 0 16px rgba(65, 217, 255, 0.4);
+  --glow-orange: 0 0 16px rgba(255, 160, 77, 0.4);
+
+  /* Accents, consolidated from the hex values used throughout this file */
+  --accent-primary: #41d9ff; /* cyan — UI highlights, key caps, player 1 */
+  --accent-player2: #ffa04d; /* orange — player 2 */
+  --accent-gold: #ffd23d; /* celebration — GO!, records, champion, laps */
+  --accent-heading: #ffe9b0; /* warm cream — card headings, key readouts */
+  --accent-track: #ff8c00; /* deep orange — track-name displays */
+  --accent-danger: #e05a4e; /* red — wrong way, damage vignette, pos loss */
+  --accent-health: #41d977; /* green — health bar fill */
+  --accent-primary-bright: #7fe9ff; /* lighter cyan — armed/on pill states */
+  --accent-silver: #c9d3dd; /* podium silver */
+  --accent-bronze: #cd8a4f; /* podium bronze */
+}
+
 * {
   margin: 0;
   padding: 0;
   box-sizing: border-box;
+}
+
+/* --- Chamfered panel system (AAA-ui-overhaul 1.3, design D2) ------------------
+ *
+ * One angular panel vocabulary at three scales — card, plaque, button —
+ * parameterized by the --chamfer var. Corners are cut diagonally: top-left +
+ * bottom-right for cards (mirrored per half in 2P by later groups).
+ *
+ * clip-path clips borders AND box-shadows, so:
+ *   - depth comes from filter: drop-shadow() on the clipped element itself
+ *     (the filter processing model renders the clip first, then filters, so
+ *     the shadow follows the chamfered silhouette);
+ *   - the hairline edge highlight is built from two inset layers:
+ *       ::before paints the --panel-edge gradient across the whole shape;
+ *       ::after repaints the fill gradient clipped to the same polygon inset
+ *       by 1px, leaving a 1px band of the edge gradient visible on every edge
+ *       (the 0.41px = (√2 − 1)·1px offsets keep the diagonal hairline ~1px
+ *       thick too).
+ * The drop-shadow filter gives the element a stacking context, so both pseudos
+ * at z-index: -1 paint ABOVE the fill but BELOW the panel's text content.
+ * Without clip-path support the ::after simply covers ::before and the panel
+ * degrades to its plain layered fill — nothing breaks.
+ *
+ * The four screen cards join the card scale directly (see their rules below):
+ * screens.ts builds the pause card as .results-card and the podium as
+ * .results-card.podium-card, so this CSS-only conversion covers all four. */
+.chamfer-card,
+.chamfer-plaque,
+.chamfer-button,
+.title-card,
+.results-card {
+  position: relative;
+  --chamfer: var(--chamfer-card);
+  clip-path: polygon(
+    var(--chamfer) 0,
+    100% 0,
+    100% calc(100% - var(--chamfer)),
+    calc(100% - var(--chamfer)) 100%,
+    0 100%,
+    0 var(--chamfer)
+  );
+  filter: var(--panel-drop-shadow);
+}
+
+.chamfer-plaque {
+  --chamfer: var(--chamfer-plaque);
+}
+
+.chamfer-button {
+  --chamfer: var(--chamfer-button);
+}
+
+.chamfer-card::before,
+.chamfer-plaque::before,
+.chamfer-button::before,
+.title-card::before,
+.results-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    var(--panel-edge),
+    var(--panel-edge-dim) 55%,
+    var(--panel-edge-dim)
+  );
+}
+
+.chamfer-card::after,
+.chamfer-plaque::after,
+.chamfer-button::after,
+.title-card::after,
+.results-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(180deg, var(--panel-bg-top), var(--panel-bg-bottom));
+  clip-path: polygon(
+    calc(var(--chamfer) + 0.41px) 1px,
+    calc(100% - 1px) 1px,
+    calc(100% - 1px) calc(100% - var(--chamfer) - 0.41px),
+    calc(100% - var(--chamfer) - 0.41px) calc(100% - 1px),
+    1px calc(100% - 1px),
+    1px calc(var(--chamfer) + 0.41px)
+  );
 }
 
 html,
@@ -10,7 +187,13 @@ body {
   height: 100%;
   overflow: hidden;
   background: #000;
-  font-family: "Courier New", monospace;
+  /* D1: one DIN/military-style identity, set here and inherited by every
+   * surface (this is the ONLY font-family in the file — no per-surface
+   * overrides). System fonts only: Bahnschrift ships with Windows 10+,
+   * DIN Alternate with macOS/iOS, Roboto Condensed is common on Android;
+   * the tail degrades gracefully. No webfont files, no network fetches. */
+  font-family: "Bahnschrift", "DIN Alternate", "Franklin Gothic Medium",
+    "Roboto Condensed", "Arial Narrow", system-ui, sans-serif;
 }
 
 #game-canvas {
@@ -27,19 +210,44 @@ body {
   text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.6);
 }
 
+/* 2.1 speed plaque: the #hud-speed element IS the plaque (keeps its id, so
+ * the position/touch-mode/media hooks below keep working) — the chamfer
+ * treatment comes from the .chamfer-plaque class hud.ts adds. The value row
+ * reserves 3 tabular digits so the plaque's box never shifts as the speed
+ * changes length 1→3 digits (right-aligned, tabular-nums inherited). */
 #hud-speed {
   position: absolute;
-  right: 24px;
-  bottom: 20px;
+  right: var(--inset-edge);
+  bottom: var(--inset-edge); /* 20px normalized to the shared 24px edge inset */
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  min-width: 148px;
+  padding: 7px 14px 8px;
   font-size: 28px;
   font-weight: bold;
   letter-spacing: 1px;
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-speed-value {
+  min-width: 3ch;
+  text-align: right;
+  line-height: 1;
+}
+
+.hud-speed-unit {
+  font-size: 11px;
+  letter-spacing: 3px;
+  opacity: 0.72;
+  line-height: 1;
 }
 
 #hud-race {
   position: absolute;
-  top: 16px;
-  right: 24px;
+  top: var(--space-4);
+  right: var(--inset-edge);
   text-align: right;
 }
 
@@ -47,63 +255,243 @@ body {
   font-size: 30px;
   font-weight: bold;
   letter-spacing: 2px;
+  font-variant-numeric: tabular-nums;
 }
 
 #hud-pos {
-  font-size: 20px;
+  font-size: var(--text-body);
   font-weight: bold;
   letter-spacing: 2px;
-  color: #ffe9b0;
+  color: var(--accent-heading);
+  font-variant-numeric: tabular-nums;
 }
 
 #hud-time {
-  font-size: 20px;
+  font-size: var(--text-body);
   letter-spacing: 1px;
   opacity: 0.9;
+  font-variant-numeric: tabular-nums;
 }
 
 #hud-best {
-  font-size: 14px;
+  font-size: var(--text-caption);
   letter-spacing: 1px;
   opacity: 0.75;
+  font-variant-numeric: tabular-nums;
 }
 
 #hud-minimap {
   position: absolute;
-  top: 16px;
-  left: 16px;
+  top: var(--space-4);
+  left: var(--inset-edge); /* 16px normalized to match the other left-edge widgets */
 }
 
-#hud-health {
+/* 2.2 health gauge: the bar joins the chamfer language with its own gauge
+ * step (--chamfer-gauge) and the drawn border drops to a hairline. Selectors
+ * are shared between the 1P ids and the class-only 2P halves (before this
+ * change the halves' bar/fill matched none of the id rules at all). The bar
+ * is position:relative to anchor the notch overlay. */
+#hud-health,
+.hud-health {
   position: absolute;
-  left: 24px;
-  bottom: 20px;
+  left: var(--inset-edge);
+  bottom: var(--inset-edge); /* 20px normalized to the shared 24px edge inset */
 }
 
-#hud-health-bar {
+#hud-health-bar,
+.hud-health-bar {
+  position: relative;
   width: 220px;
   height: 18px;
-  background: rgba(10, 14, 20, 0.55);
-  border: 2px solid rgba(255, 255, 255, 0.7);
-  border-radius: 4px;
+  background: rgba(10, 14, 20, 0.6);
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  border-radius: 0;
   overflow: hidden;
+  --chamfer: var(--chamfer-gauge);
+  clip-path: polygon(
+    var(--chamfer) 0,
+    100% 0,
+    100% calc(100% - var(--chamfer)),
+    calc(100% - var(--chamfer)) 100%,
+    0 100%,
+    0 var(--chamfer)
+  );
 }
 
-#hud-health-fill {
+#hud-health-fill,
+.hud-health-fill {
   height: 100%;
   width: 100%;
-  background: #41d977;
+  background: var(--accent-health);
   transition: width 0.15s ease-out;
 }
 
+/* Segment notches (design D3): a repeating-gradient overlay painted ABOVE the
+ * fill (positioned child, z-index 1), so depletion stays the fill's smooth
+ * width transition while every segment boundary stays visible. The period is
+ * the --health-notch token; .hud-half re-points it for the narrower half bars. */
+.hud-health-notches {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    90deg,
+    transparent 0,
+    transparent calc(var(--health-notch) - 2px),
+    rgba(5, 8, 12, 0.85) calc(var(--health-notch) - 2px),
+    rgba(5, 8, 12, 0.85) var(--health-notch)
+  );
+}
+
+/* 2.4 power-up slot: the #hud-power element IS the framed slot (chamfer treatment
+ * via the .chamfer-plaque class; id kept for the position/touch/media hooks).
+ * The fixed min-width keeps the empty slot a stable dim frame; the writer's
+ * .armed class lights the bright gold edge + glow. */
 #hud-power {
   position: absolute;
-  left: 24px;
-  bottom: 52px;
+  left: var(--inset-edge);
+  bottom: 52px; /* stack offset above the health bar, not an edge inset */
+  min-width: 118px;
+  padding: 4px 12px 5px;
+  text-align: center;
   font-size: 22px;
   font-weight: bold;
   letter-spacing: 2px;
-  color: #ffe9b0;
+  color: var(--accent-heading);
+}
+
+/* Armed slot: bright gold hairline edge + a gold halo layered over the shared
+ * drop shadow (the utility's filter var is replaced while armed). */
+.hud-power.armed {
+  filter: drop-shadow(0 0 10px rgba(255, 210, 61, 0.5)) var(--panel-drop-shadow);
+}
+
+.hud-power.armed::before {
+  background: linear-gradient(
+    180deg,
+    var(--accent-gold),
+    rgba(255, 210, 61, 0.28) 55%,
+    rgba(255, 210, 61, 0.28)
+  );
+}
+
+/* Score readout + combo indicator (skill-score 3.2): tops the bottom-left
+ * health/power stack. The combo row carries the player accent (base cyan =
+ * P1/1P; .hud-half.right recolors P2 orange in the split-screen section) and
+ * dims to the same 0.35 idle as the power slot at ×1 with no live window. */
+.hud-score {
+  position: absolute;
+  left: var(--inset-edge);
+  bottom: 88px; /* stack offset above the power slot, not an edge inset */
+}
+
+.hud-score-value {
+  font-size: var(--text-body);
+  font-weight: bold;
+  letter-spacing: 2px;
+  color: var(--accent-primary);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-combo {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+  color: var(--accent-primary);
+  opacity: 1;
+  transition: opacity 0.2s ease-out;
+}
+
+.hud-combo.idle {
+  opacity: 0.35; /* same neutral idle treatment as the power slot */
+}
+
+.hud-combo-mult {
+  min-width: 36px; /* ×0.5 steps never shift the bar column */
+  font-size: var(--text-caption);
+  font-weight: bold;
+  color: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-combo-bar {
+  width: 90px;
+  height: 6px;
+  background: rgba(10, 14, 20, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.hud-combo-fill {
+  height: 100%;
+  width: 100%;
+  background: currentColor;
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+}
+
+/* --- HUD framing: race block + ordinal position plaque (2.3) -----------------
+ * The race block becomes a flex column of right-aligned rows over a chamfered
+ * backdrop LAYER (.hud-race-panel, absolute inset 0). The backdrop is a
+ * separate decoration element rather than a clip on #hud-race itself: the
+ * lap/pos one-shot pulses (race-feedback 4.3) scale past the panel edge and
+ * must not be cut off by an ancestor clip-path. Rows are position:relative so
+ * they paint above the backdrop (later positioned siblings win). */
+.hud-race {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-1);
+  padding: 10px 14px 12px;
+}
+
+.hud-race-panel {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.hud-race > .hud-lap,
+.hud-race > .hud-pos-plaque,
+.hud-race > .hud-time,
+.hud-race > .hud-best {
+  position: relative;
+}
+
+/* Ordinal position plaque: the pos readout shrink-wraps inside its own small
+ * chamfered plaque; the min-width (sized for the widest label, "2ND") keeps
+ * 1ST/2ND/3RD/4TH at one stable box so place changes never shift the row. */
+.hud-pos-plaque {
+  padding: 3px 12px;
+  min-width: 68px;
+  text-align: center;
+}
+
+/* Per-place medal colors (1ST gold / 2ND silver / 3RD bronze / 4TH dim). The
+ * id-prefixed variants outrank #hud-pos's cream base color in 1P; the bare
+ * class variants outrank the halves' .accent-p1/.accent-p2 coloring. */
+#hud-pos.place-1,
+.hud-pos.place-1 {
+  color: var(--accent-gold);
+}
+
+#hud-pos.place-2,
+.hud-pos.place-2 {
+  color: var(--accent-silver);
+}
+
+#hud-pos.place-3,
+.hud-pos.place-3 {
+  color: var(--accent-bronze);
+}
+
+#hud-pos.place-4,
+.hud-pos.place-4 {
+  color: rgba(255, 255, 255, 0.62);
 }
 
 
@@ -111,6 +499,44 @@ body {
   position: fixed;
   inset: 0;
   pointer-events: none;
+  /* isolation (not z-index): give #screens its own stacking context so the
+   * title vignette's z-index:-1 pseudo (below) stays INSIDE #screens in every
+   * engine instead of sinking behind #game-canvas. #screens' own paint order
+   * against #hud/#touch-controls is unchanged (its z-index stays auto). */
+  isolation: isolate;
+}
+
+/* 3.3/3.4 title backdrop vignette: an EDGE-ONLY darkening frame over the
+ * attract flyover — the radial center stays fully transparent so the camera
+ * cruise remains the star, while the corners/frame edges settle the frame and
+ * give the title card contrast. Toggled by the .title-backdrop class from
+ * screens.ts' existing show/hide path: ON with the title card, OFF (class
+ * removed → the pseudo and its background cease to exist — nothing faded to a
+ * translucent leftover) the moment a countdown/results/podium takes over, so
+ * no darkening survives into the race (3.4). The fade-in is opacity-only and
+ * replays on every return to the title. */
+#screens.title-backdrop::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1; /* inside #screens' stacking context: above 3D, below the card */
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse 78% 68% at 50% 46%,
+    transparent 44%,
+    rgba(4, 7, 12, 0.42) 80%,
+    rgba(2, 4, 8, 0.62) 100%
+  );
+  animation: vignetteIn 0.7s ease-out both;
+}
+
+@keyframes vignetteIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 /* --- Overlays (Phase 5) ---------------------------------------------------- */
@@ -129,42 +555,149 @@ body {
   background: rgba(10, 14, 20, 0.55);
 }
 
+/* The four screen cards (.title-card; .results-card — which screens.ts also
+ * uses for the pause card and, with .podium-card, the podium card) converted
+ * to the chamfered panel system above: same padding, same centered placement,
+ * same alignment grid. The old 3px drawn border is now a transparent 3px
+ * spacer so border-box content placement is pixel-identical to the flat-card
+ * look; the visible edge is the ::before hairline highlight, the depth is the
+ * drop-shadow filter, and the corners are the shared --chamfer cuts. */
 .title-card,
 .results-card {
   text-align: center;
-  background: rgba(10, 14, 20, 0.62);
-  border: 3px solid rgba(255, 255, 255, 0.75);
-  border-radius: 12px;
+  border: 3px solid transparent;
+  background: linear-gradient(180deg, var(--panel-bg-top), var(--panel-bg-bottom));
   padding: 36px 56px;
 }
 
+/* 3.1 logo treatment: layered depth + chrome rule lines, still plain text.
+ * The base rule is also the no-@supports fallback: solid cream fill + a
+ * layered text-shadow (hard offset extrude + soft ambient drop). */
 .title-card h1 {
-  font-size: 72px;
+  font-size: var(--text-display);
   letter-spacing: 12px;
-  color: #ffe9b0;
+  color: var(--accent-heading);
+  text-shadow:
+    0 2px 0 rgba(0, 0, 0, 0.5),
+    0 10px 24px rgba(0, 0, 0, 0.55);
+}
+
+/* Gradient metal fill (design D4). Where background-clip:text is supported,
+ * the fill becomes a gold gradient and the depth moves from text-shadow to
+ * chained drop-shadows — text-shadow would paint OVER the clipped fill, while
+ * drop-shadow follows the rendered glyph alpha and keeps the gradient clean.
+ * An engine without support never enters this block and keeps the fallback
+ * above, unchanged and fully legible. */
+@supports ((-webkit-background-clip: text) or (background-clip: text)) {
+  .title-card h1 {
+    background: linear-gradient(
+      180deg,
+      #ffffff 0%,
+      var(--accent-heading) 34%,
+      var(--accent-gold) 58%,
+      #b97f14 100%
+    );
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    -webkit-text-fill-color: transparent;
+    text-shadow: none;
+    filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.55))
+      drop-shadow(0 8px 16px rgba(0, 0, 0, 0.45))
+      drop-shadow(0 0 26px rgba(255, 210, 61, 0.22));
+  }
+}
+
+/* Chrome rule lines (3.1): a metallic bar under the logo + hairlines flanking
+ * the subtitle. Pure CSS gradients — no assets. */
+.title-card h1::after {
+  content: "";
+  display: block;
+  width: min(68%, 380px);
+  height: 2px;
+  margin: 12px auto 0;
+  border-radius: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(201, 211, 221, 0.85) 22%,
+    #ffffff 50%,
+    rgba(201, 211, 221, 0.85) 78%,
+    transparent
+  );
+  box-shadow: 0 0 10px rgba(127, 233, 255, 0.3);
 }
 
 .subtitle {
-  margin-top: 6px;
+  margin-top: 8px;
   font-size: 16px;
   letter-spacing: 4px;
   opacity: 0.85;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
 }
 
-/* Phase 6: title-screen track selector */
+.subtitle::before,
+.subtitle::after {
+  content: "";
+  flex: 0 1 72px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.45));
+}
+
+.subtitle::after {
+  transform: scaleX(-1);
+}
+
+/* Phase 6: title-screen track selector.
+ * 3.2 glowing selection row: both .track-select rows (track + tank) always
+ * display the live selection, so this treatment IS their selected state —
+ * accent left bar, cyan backing wash, outer glow and a brightness step. The
+ * accent bar is the first background layer (4px, full height; the chamfer
+ * nibbles its ends into the row's angular corners). All state styling is
+ * class-driven with no transitions, so a cycle re-renders instantly. */
 .track-select {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 18px;
-  margin-top: 20px;
+  margin: var(--space-5) auto 0; /* 20px normalized to the scale; auto sides hug the content */
+  width: fit-content;
+  position: relative;
+  padding: 9px 28px;
+  --chamfer: var(--chamfer-button);
+  clip-path: polygon(
+    var(--chamfer) 0,
+    100% 0,
+    100% calc(100% - var(--chamfer)),
+    calc(100% - var(--chamfer)) 100%,
+    0 100%,
+    0 var(--chamfer)
+  );
+  background:
+    linear-gradient(
+        180deg,
+        var(--accent-primary-bright),
+        var(--accent-primary)
+      )
+      left / 4px 100% no-repeat,
+    linear-gradient(
+      90deg,
+      rgba(65, 217, 255, 0.18),
+      rgba(65, 217, 255, 0.03) 60%,
+      transparent
+    );
+  filter: brightness(1.1) drop-shadow(0 0 10px rgba(65, 217, 255, 0.3));
 }
 
 #screen-track-name {
-  font-size: 34px;
+  font-size: var(--text-heading);
   font-weight: bold;
   letter-spacing: 6px;
-  color: #ff8c00;
+  text-transform: uppercase; /* display text (data is uppercase too) */
+  color: var(--accent-track);
   min-width: 340px;
 }
 
@@ -173,25 +706,128 @@ body {
   color: rgba(255, 255, 255, 0.6);
 }
 
-/* Phase 7: title-screen best times + tank selector */
-#screen-best-times {
-  margin-top: 10px;
-  font-size: 15px;
-  letter-spacing: 2px;
-  color: #41d9ff;
-  font-variant-numeric: tabular-nums;
+/* title-attract-mode 6.1: track map preview (D7). The canvas joins the flow
+ * right under the track selector; wide screens pin the frame in the empty
+ * right flank beside the selector so the card's flow is untouched. */
+.title-track-map {
+  display: block;
+  margin: 0; /* the frame owns the centering now */
 }
+
+/* 3.3: decorative plaque frame around the map canvas. Canvases are replaced
+ * elements — no ::before/::after — so the .chamfer-plaque class sits on this
+ * wrapper (screens.ts) while the canvas keeps its id/class/backing store.
+ * fit-content keeps the plaque shrink-wrapped to the map; the small padding
+ * gives the schematic breathing room inside the hairline edge. */
+.title-track-map-frame {
+  width: fit-content;
+  margin: var(--space-3) auto 0;
+  padding: 6px;
+}
+
+@media (min-width: 1024px) {
+  /* Anchor for the flanked map — scoped to the title card so the shared
+   * .results-card rule is untouched. The FRAME is the positioned element so
+   * the plaque and its canvas travel together. */
+  .title-card {
+    position: relative;
+  }
+
+  .title-track-map-frame {
+    position: absolute;
+    top: 110px;
+    right: min(9vw, 130px);
+    margin: 0;
+  }
+}
+
+/* Title-attract 6.3: title goals block — per-track records for the selected
+   circuit. #screen-best-times keeps its id (setBestTimes still drives the
+   lap/total rows) but now renders as a compact label/value list. */
+#screen-best-times {
+  margin-top: var(--space-1);
+  display: inline-block;
+  text-align: left;
+  font-size: var(--text-caption);
+  letter-spacing: 2px;
+  font-variant-numeric: tabular-nums;
+  /* keep the labels clear of the plaque's chamfered corners (3.3) */
+  padding: 2px 14px;
+}
+
+.goal-row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  line-height: 1.5;
+}
+
+.goal-label { flex: none; width: 112px; opacity: 0.85; }
+.goal-value { color: var(--accent-primary); }
+.goal-row.empty .goal-value { opacity: 0.45; } /* absent record: dim em-dash */
+
+/* Earned medal tier: dot glyph + text, podium accent tokens (mirrors the
+   .result-medal treatment on results rows) */
+.goal-medal::before { content: "● "; }
+.goal-medal.gold { color: var(--accent-gold); }
+.goal-medal.silver { color: var(--accent-silver); }
+.goal-medal.bronze { color: var(--accent-bronze); }
+
+/* Wide screens fold the four rows into a 2x2 grid so the card keeps its
+   pre-blocks vertical fit; narrow screens keep one compact column.
+   fit-content + auto margins shrink-wrap the plaque to the grid so its
+   chamfered backing stops well clear of the flanked map frame. */
+@media (min-width: 1024px) {
+  #screen-best-times {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, max-content));
+    justify-content: center;
+    column-gap: var(--space-5);
+    row-gap: 2px;
+    width: fit-content;
+    margin: var(--space-1) auto 0;
+  }
+}
+
+/* Title-attract 6.4: play-streak pill — display-only day counter. :empty
+   (no finished race yet) removes it entirely for first-ever players.
+   3.3: gold-edged plaque (the .chamfer-plaque class comes from screens.ts);
+   the glow rides the filter like the armed power-up slot, since clip-path
+   would clip a box-shadow halo. */
+#screen-title-streak {
+  display: block;
+  width: fit-content;
+  margin: var(--space-1) auto 0;
+  padding: 3px 14px;
+  font-size: var(--text-caption);
+  letter-spacing: 2px;
+  color: var(--accent-gold);
+  filter: drop-shadow(0 0 8px rgba(255, 210, 61, 0.28)) var(--panel-drop-shadow);
+}
+
+/* Gold hairline edge replaces the old drawn pill border. */
+#screen-title-streak::before {
+  background: linear-gradient(
+    180deg,
+    var(--accent-gold),
+    rgba(255, 210, 61, 0.25) 55%,
+    rgba(255, 210, 61, 0.25)
+  );
+}
+
+#screen-title-streak:empty { display: none; }
 
 #screen-tank-name {
   font-size: 30px;
   font-weight: bold;
   letter-spacing: 6px;
-  color: #ffe9b0;
+  text-transform: uppercase; /* display text (data is uppercase too) */
+  color: var(--accent-heading);
   min-width: 280px;
 }
 
 #screen-tank-stats {
-  margin-top: 12px;
+  margin-top: var(--space-3);
   display: inline-block;
   text-align: left;
 }
@@ -205,7 +841,7 @@ body {
 
 .stat-label {
   width: 70px;
-  font-size: 14px;
+  font-size: var(--text-caption);
   letter-spacing: 2px;
   opacity: 0.85;
 }
@@ -231,40 +867,155 @@ body {
 }
 
 .results-track {
-  margin-top: 4px;
+  margin-top: var(--space-1);
   font-size: 15px;
   letter-spacing: 5px;
-  color: #ff8c00;
+  color: var(--accent-track);
 }
 
-/* Phase 7: record broken this race */
+/* Phase 7: record broken this race. 4.1: the callout chip treatment (the
+ * .callout class comes from screens.ts) replaces the old steps-blink with the
+ * one-shot shine sweep + a sustained soft gold halo; the ids keep driving the
+ * layout (fit-content + auto margins shrink-wrap the chip centered). */
 #screen-new-best {
-  margin-top: 8px;
+  margin-top: var(--space-2);
+  width: fit-content;
+  margin-left: auto;
+  margin-right: auto;
   font-size: 22px;
   font-weight: bold;
   letter-spacing: 4px;
-  color: #ffd23d;
-  animation: blink 0.9s steps(2, start) infinite;
+  color: var(--accent-gold);
+  filter: drop-shadow(0 0 12px rgba(255, 210, 61, 0.35));
+}
+
+/* skill-score 3.5: best score beaten — same celebration voice as the
+   best-time badge; distinct id so both callouts can show together. */
+#screen-new-best-score {
+  margin-top: var(--space-1);
+  width: fit-content;
+  margin-left: auto;
+  margin-right: auto;
+  font-size: 22px;
+  font-weight: bold;
+  letter-spacing: 4px;
+  color: var(--accent-gold);
+  filter: drop-shadow(0 0 12px rgba(255, 210, 61, 0.35));
+}
+
+/* Reward-loop 5.3: medal tier on a human results row — text/CSS glyph only
+   (no assets); tier colors reuse the podium accent tokens. */
+.result-medal {
+  font-size: 15px;
+  letter-spacing: 2px;
+  white-space: nowrap;
+}
+
+.result-medal::before {
+  content: "● ";
+}
+
+.result-medal.gold { color: var(--accent-gold); }
+.result-medal.silver { color: var(--accent-silver); }
+.result-medal.bronze { color: var(--accent-bronze); }
+
+/* --- 4.1 callout chips: gaps, medals and NEW BEST badges ---------------------
+ * One shared celebration chip in the panel language: small chamfered cut
+ * (top-left + bottom-right, matching the utility classes), warm hairline ring
+ * (inset box-shadow survives the clip; the corners' diagonals simply stay
+ * ring-less — same degradation story as the chamfer utilities) and a ONE-SHOT
+ * shine sweep on ::after. Screens.ts applies .callout at build time; the card
+ * is rebuilt fresh per race, so each show plays each sweep exactly once (the
+ * replayAnimation idiom covers persistent elements — nothing to replay here).
+ * The sweep rides a pseudo so it composes with the per-child entrance stagger
+ * (a second `animation` on the element itself would be overridden by it). */
+.callout {
+  position: relative;
+  overflow: hidden;
+  padding: 2px 12px 3px;
+  --chamfer: 7px;
+  clip-path: polygon(
+    var(--chamfer) 0,
+    100% 0,
+    100% calc(100% - var(--chamfer)),
+    calc(100% - var(--chamfer)) 100%,
+    0 100%,
+    0 var(--chamfer)
+  );
+  background: linear-gradient(
+    180deg,
+    rgba(255, 233, 176, 0.14),
+    rgba(255, 233, 176, 0.04) 55%,
+    rgba(255, 233, 176, 0.04)
+  );
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 233, 176, 0.3),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+/* The sweep: a light band crosses the chip once. Delayed past the row's
+ * entrance so the glint lands on a settled chip; 0.55s delay + 0.9s run stays
+ * inside the ≤1.5s settle budget. clip-path on the chip contains the band —
+ * no overflow management needed. */
+.callout::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    105deg,
+    transparent 35%,
+    rgba(255, 255, 255, 0.42) 50%,
+    transparent 65%
+  );
+  transform: translateX(-130%);
+  animation: calloutShine 0.9s ease-out 0.55s 1 both;
+}
+
+@keyframes calloutShine {
+  to {
+    transform: translateX(130%);
+  }
 }
 
 .controls {
   display: inline-block;
-  margin: 26px auto 8px;
+  margin: 26px auto var(--space-2);
   text-align: left;
   font-size: 18px;
   line-height: 1.9;
 }
 
+/* 2.4 keycap chips: each hint key renders as a physical key cap — layered
+ * fill, hairline border with a deeper bottom edge, and a hard 2px drop so it
+ * reads as raised. Pure CSS (no assets); the min-width keeps the action
+ * column aligned exactly as before. */
 .controls-row .key {
   display: inline-block;
   min-width: 150px;
+  padding: 2px 12px;
   font-weight: bold;
-  color: #41d9ff;
+  text-align: center;
+  color: var(--accent-primary);
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.14),
+    rgba(255, 255, 255, 0.05)
+  );
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-bottom-color: rgba(255, 255, 255, 0.55);
+  border-radius: 6px;
+  box-shadow:
+    0 2px 0 rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.6);
+  /* visible chip edge must not sit flush against the action label */
+  margin-right: 10px;
 }
 
 .press {
   margin-top: 22px;
-  font-size: 20px;
+  font-size: var(--text-body);
   font-weight: bold;
   letter-spacing: 3px;
 }
@@ -288,22 +1039,30 @@ body {
   font-size: 140px;
   font-weight: bold;
   letter-spacing: 8px;
-  color: #ffe9b0;
+  color: var(--accent-heading);
   text-shadow: 4px 4px 0 rgba(0, 0, 0, 0.6);
 }
 
-/* Countdown pop: each 3/2/1 step scales in and fades out, spanning exactly
- * one step. 0.8s — must equal COUNTDOWN_STEP in src/game.ts (~L113) — change
- * the two together (and vice versa), or a digit gets clipped by the next step
- * or lingers past it. game.ts replaces the text each step and force-reflows,
- * so re-adding .pop restarts the animation cleanly. */
+/* Countdown punch-in (5.1): each 3/2/1 step punches in — scale 1.6→1 with a
+ * blur→0 focus pull — then fades out, spanning exactly one step. 0.8s — must
+ * equal COUNTDOWN_STEP in src/game.ts (~L113) — change the two together (and
+ * vice versa), or a digit gets clipped by the next step or lingers past it.
+ * game.ts replaces the text each step and force-reflows (the replayAnimation
+ * idiom), so re-adding .pop restarts the animation cleanly. The punch is
+ * visual only: the race clock and control unlock stay keyed to COUNTDOWN_STEP
+ * in game.ts, never to this animation. */
 #screen-countdown.pop {
   animation: countdownPop 0.8s ease-out forwards;
 }
 
-/* "GO!" celebrates in gold with a bigger, punchier pop. */
+/* "GO!" celebrates in the gold treatment — gold fill + a gold glow halo over
+ * the hard drop shadow (the champion-line recipe) — with a bigger, punchier
+ * punch-in of the same blur focus pull. */
 #screen-countdown.pop.go {
-  color: #ffd23d;
+  color: var(--accent-gold);
+  text-shadow:
+    0 0 26px rgba(255, 210, 61, 0.55),
+    4px 4px 0 rgba(0, 0, 0, 0.6);
   animation: countdownPopGo 0.8s ease-out forwards;
 }
 
@@ -311,18 +1070,22 @@ body {
   0% {
     opacity: 0;
     transform: scale(1.6);
+    filter: blur(8px);
   }
   15% {
     opacity: 1;
     transform: scale(1);
+    filter: blur(0);
   }
   65% {
     opacity: 1;
     transform: scale(1);
+    filter: blur(0);
   }
   100% {
     opacity: 0;
     transform: scale(1);
+    filter: blur(0);
   }
 }
 
@@ -330,18 +1093,22 @@ body {
   0% {
     opacity: 0;
     transform: scale(2.1);
+    filter: blur(12px);
   }
   18% {
     opacity: 1;
     transform: scale(1);
+    filter: blur(0);
   }
   60% {
     opacity: 1;
     transform: scale(1);
+    filter: blur(0);
   }
   100% {
     opacity: 0;
     transform: scale(1.15);
+    filter: blur(0);
   }
 }
 
@@ -355,22 +1122,51 @@ body {
   font-size: 30px;
   font-weight: bold;
   letter-spacing: 6px;
-  color: #41d9ff;
+  color: var(--accent-primary);
   text-shadow: 3px 3px 0 rgba(0, 0, 0, 0.6);
 }
 
+/* 5.2 banner refresh: FINAL LAP / PERFECT START / "<name> FINISHED!" renders
+ * as a gold celebration banner in the shared panel language — a chamfered
+ * plaque (same clip recipe as the utility classes; CSS-only because the
+ * element is created once in screens.ts and only its text ever changes) with
+ * a gold hairline ring and gold glow. The auto-fade contract is untouched:
+ * .show still runs the same 2.2s bannerFade on the same replayAnimation show
+ * path, and the idle opacity: 0 hides the whole plaque between banners. The
+ * ring is an inset box-shadow (survives the clip; the corner diagonals simply
+ * stay ring-less, same degradation as the callout chips) and the halo rides
+ * the filter, since clip-path would clip a box-shadow glow. */
 #screen-banner {
   position: absolute;
   top: 18%;
   left: 0;
   right: 0;
+  width: fit-content;
+  margin: 0 auto;
+  padding: 4px 36px 7px;
   text-align: center;
   font-size: 56px;
   font-weight: bold;
   letter-spacing: 8px;
-  color: #ff8c00;
-  text-shadow: 3px 3px 0 rgba(0, 0, 0, 0.6);
+  color: var(--accent-gold);
+  text-shadow:
+    0 0 22px rgba(255, 210, 61, 0.4),
+    3px 3px 0 rgba(0, 0, 0, 0.6);
   opacity: 0;
+  --chamfer: var(--chamfer-plaque);
+  clip-path: polygon(
+    var(--chamfer) 0,
+    100% 0,
+    100% calc(100% - var(--chamfer)),
+    calc(100% - var(--chamfer)) 100%,
+    0 100%,
+    0 var(--chamfer)
+  );
+  background: linear-gradient(180deg, var(--panel-bg-top), var(--panel-bg-bottom));
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 210, 61, 0.45),
+    inset 0 1px 0 rgba(255, 233, 176, 0.3);
+  filter: drop-shadow(0 0 18px rgba(255, 210, 61, 0.28)) var(--panel-drop-shadow);
 }
 
 #screen-banner.show {
@@ -394,11 +1190,20 @@ body {
   }
 }
 
+/* 4.3: toasts read as small plaques — screens.ts stamps the .chamfer-plaque
+ * utility class on #screen-toast, this rule only shrinks it to its text
+ * (fit-content + auto margins center it inside the left:0/right:0 span),
+ * pads the body and keeps it clear of the card grid. The auto-fade contract
+ * is untouched: .show still runs the same toastFade opacity keyframes below,
+ * and the element's idle opacity: 0 hides the whole plaque between toasts. */
 #screen-toast {
   position: absolute;
   bottom: 90px;
   left: 0;
   right: 0;
+  width: fit-content;
+  margin: 0 auto;
+  padding: 7px 26px 8px;
   text-align: center;
   font-size: 18px;
   font-weight: bold;
@@ -427,11 +1232,136 @@ body {
   }
 }
 
+/* Card entrance: one-shot rise-and-fade for the title/results/podium cards.
+ * screens.ts adds .card-enter with the remove → reflow → add idiom each time
+ * a card is shown, so every show replays it while a single show never loops.
+ * Transform + opacity only and the final keyframe is the natural state, so
+ * the settled frame sits exactly where the card would without animation. */
+.card-enter {
+  animation: cardEnter 0.5s ease-out both;
+}
+
+@keyframes cardEnter {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* 3.3 title entrance stagger: the title card's direct children cascade in
+ * under the card's own rise (80ms steps, 0.35s each — the 14th and last child
+ * settles at ~1.39s, inside the ≤1.5s budget). Transform+opacity only, and
+ * decoration-only by construction: #screens is pointer-events:none and all
+ * title input is keyboard/gamepad-driven, so a mid-entrance control still
+ * reacts instantly (D5: motion never blocks input). :empty children (streak
+ * pill, champ-race line) are display:none and simply skip their slot.
+ * :not(.press) keeps the press line's infinite .blink animation: two rules
+ * both set `animation` on it, and without the exclusion the stagger's
+ * declaration would win the cascade and kill the blink. */
+.title-card.card-enter > *:not(.press) {
+  animation: childEnter 0.35s ease-out both;
+}
+
+@keyframes childEnter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.title-card.card-enter > *:nth-child(2) { animation-delay: 0.08s; }
+.title-card.card-enter > *:nth-child(3) { animation-delay: 0.16s; }
+.title-card.card-enter > *:nth-child(4) { animation-delay: 0.24s; }
+.title-card.card-enter > *:nth-child(5) { animation-delay: 0.32s; }
+.title-card.card-enter > *:nth-child(6) { animation-delay: 0.4s; }
+.title-card.card-enter > *:nth-child(7) { animation-delay: 0.48s; }
+.title-card.card-enter > *:nth-child(8) { animation-delay: 0.56s; }
+.title-card.card-enter > *:nth-child(9) { animation-delay: 0.64s; }
+.title-card.card-enter > *:nth-child(10) { animation-delay: 0.72s; }
+.title-card.card-enter > *:nth-child(11) { animation-delay: 0.8s; }
+.title-card.card-enter > *:nth-child(12) { animation-delay: 0.88s; }
+.title-card.card-enter > *:nth-child(13) { animation-delay: 0.96s; }
+.title-card.card-enter > *:nth-child(14) { animation-delay: 1.04s; }
+
+/* 4.1/4.2 results + podium entrance stagger: the same 3.3 recipe (80ms steps,
+ * shared childEnter keyframes) on the shared card class, so results, podium
+ * AND any later .results-card entrance cascade their children identically.
+ * The worst-case results card (race result + 3 callout badges + 4 rows +
+ * standings divider + 4 rows + press = 15 children) settles its 15th child at
+ * 1.12s + 0.35s = 1.47s, inside the ≤1.5s budget. */
+.results-card.card-enter > *:not(.press) {
+  animation: childEnter 0.35s ease-out both;
+}
+
+.results-card.card-enter > *:nth-child(2) { animation-delay: 0.08s; }
+.results-card.card-enter > *:nth-child(3) { animation-delay: 0.16s; }
+.results-card.card-enter > *:nth-child(4) { animation-delay: 0.24s; }
+.results-card.card-enter > *:nth-child(5) { animation-delay: 0.32s; }
+.results-card.card-enter > *:nth-child(6) { animation-delay: 0.4s; }
+.results-card.card-enter > *:nth-child(7) { animation-delay: 0.48s; }
+.results-card.card-enter > *:nth-child(8) { animation-delay: 0.56s; }
+.results-card.card-enter > *:nth-child(9) { animation-delay: 0.64s; }
+.results-card.card-enter > *:nth-child(10) { animation-delay: 0.72s; }
+.results-card.card-enter > *:nth-child(11) { animation-delay: 0.8s; }
+.results-card.card-enter > *:nth-child(12) { animation-delay: 0.88s; }
+.results-card.card-enter > *:nth-child(13) { animation-delay: 0.96s; }
+.results-card.card-enter > *:nth-child(14) { animation-delay: 1.04s; }
+.results-card.card-enter > *:nth-child(15) { animation-delay: 1.12s; }
+
+/* 4.2 podium: the three steps rise in under their container's slot —
+ * champion lands first, then silver, then bronze (DOM order is
+ * silver/gold/bronze; delays are keyed per tier, not per position). All
+ * settled by 0.29s + 0.35s ≈ 0.64s, well inside the budget. */
+.podium-card.card-enter .podium-step {
+  animation: childEnter 0.35s ease-out both;
+}
+
+.podium-card.card-enter .podium-step.gold { animation-delay: 0.05s; }
+.podium-card.card-enter .podium-step.silver { animation-delay: 0.17s; }
+.podium-card.card-enter .podium-step.bronze { animation-delay: 0.29s; }
+
+/* The nth-child delay slots above also match the press lines (they are card
+ * children), which would postpone the blink's first cycle by up to ~1s. The
+ * press keeps its instant blink; it simply skips the cascade. */
+.title-card.card-enter > .press,
+.results-card.card-enter > .press {
+  animation-delay: 0s;
+}
+
 .results-card h2 {
-  font-size: 40px;
+  font-size: var(--text-heading); /* 40px normalized to the heading step */
   letter-spacing: 6px;
-  color: #ffe9b0;
-  margin-bottom: 20px;
+  color: var(--accent-heading);
+  margin-bottom: var(--space-5); /* 20px normalized to the scale */
+}
+
+/* 4.3 heading chrome: the 3.1 rule-line treatment carried down to every card
+ * heading — RACE COMPLETE / CHAMPIONSHIP COMPLETE / PAUSED share one voice
+ * (the pause card is built as .results-card, so this rule covers it too). */
+.results-card h2::after {
+  content: "";
+  display: block;
+  width: min(58%, 240px);
+  height: 2px;
+  margin: 10px auto 0;
+  border-radius: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(201, 211, 221, 0.85) 22%,
+    #ffffff 50%,
+    rgba(201, 211, 221, 0.85) 78%,
+    transparent
+  );
+  box-shadow: 0 0 10px rgba(127, 233, 255, 0.25);
 }
 
 .result-row {
@@ -441,11 +1371,43 @@ body {
   font-size: 22px;
   line-height: 2;
   text-align: left;
+  /* 4.1 zebra rows: padding + matching negative margins back the stripe to the
+   * full card width WITHOUT moving the pos/name/time columns off the shared
+   * alignment grid (net x-shift is zero). */
+  padding: 0 10px;
+  margin: 0 -10px;
 }
 
+/* 4.1 zebra stripe on every second row. The class is set at build time in
+ * screens.ts — nth-child can't drive this because badges, the champ divider
+ * and the standings table share the card's child list. Declared BEFORE the
+ * player accents below so a highlighted human row wins the background
+ * cascade (its bar + wash replaces the stripe). */
+.result-row.stripe {
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.06),
+    rgba(255, 255, 255, 0.02) 65%,
+    rgba(255, 255, 255, 0.015)
+  );
+}
+
+/* 4.1 human-row highlight: the 3.2 selection recipe — accent left bar + tint
+ * wash, glow through filter: drop-shadow (a box-shadow halo would be clipped
+ * by the card's clip-path). P1 cyan / P2 orange, matching the HUD accents. */
 .result-row.player {
-  color: #41d9ff;
+  color: var(--accent-primary);
   font-weight: bold;
+  background:
+    linear-gradient(180deg, var(--accent-primary-bright), var(--accent-primary))
+      left / 4px 100% no-repeat,
+    linear-gradient(
+      90deg,
+      rgba(65, 217, 255, 0.13),
+      rgba(65, 217, 255, 0.04) 55%,
+      transparent 80%
+    );
+  filter: drop-shadow(0 0 10px rgba(65, 217, 255, 0.16));
 }
 
 .result-pos {
@@ -475,73 +1437,188 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* Reward-loop 5.1: right-aligned column stacking the total time and the
+ * "+0.84s" gap-to-ahead caption beneath it (winner/DNF rows have no gap). */
+.result-time-col {
+  margin-left: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  line-height: 1.3;
+}
+
+.result-gap {
+  font-size: var(--text-caption);
+  opacity: 0.75;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 4.1 winner emphasis: the race winner's ordinal turns gold with a halo and
+ * the whole row takes a brightness step, so first place reads at a glance for
+ * AI and human winners alike. The composed player rules re-state their accent
+ * glow so the brightness step never drops the P1/P2 halo (equal-specificity
+ * re-declaration, placed after both accent rules in source order). */
+.result-row.winner .result-pos {
+  color: var(--accent-gold);
+  text-shadow: 0 0 14px rgba(255, 210, 61, 0.55);
+}
+
+.result-row.winner {
+  filter: brightness(1.18);
+}
+
+.result-row.player.winner {
+  filter: brightness(1.18) drop-shadow(0 0 10px rgba(65, 217, 255, 0.16));
+}
+
+.result-row.player-two.winner {
+  filter: brightness(1.18) drop-shadow(0 0 10px rgba(255, 160, 77, 0.16));
+}
+
 /* --- Phase 13: local 2-player split-screen ---------------------------------- */
 
-/* Title screen: prominent mode toggle (C / gamepad Y) */
+/* Title screen: prominent mode toggle (C / gamepad Y).
+ * 3.2/3.3: the toggle renders as a chamfered plaque (.chamfer-plaque comes
+ * from screens.ts). The default 1 PLAYER side is the DE-EMPHASIZED state —
+ * dim edge, near-white text; the selected 2P side arms the glowing treatment
+ * from 3.2's recipe: accent left-bar (cyan→orange, the two player accents),
+ * dual-color halo (via filter — clip-path would clip a box-shadow) and a
+ * brightness step. All state styling is class-driven with no transitions, so
+ * the C/Y toggle re-renders instantly and never delays input. */
 #screen-mode-select {
   margin-top: 22px;
   font-size: 26px;
   font-weight: bold;
   letter-spacing: 6px;
-  color: #fff;
-  border: 2px solid rgba(255, 255, 255, 0.75);
-  border-radius: 10px;
+  color: rgba(255, 255, 255, 0.82);
   padding: 10px 30px;
   display: inline-block;
 }
 
-#screen-mode-select.two {
-  border-color: #ffa04d;
+#screen-mode-select::before {
   background: linear-gradient(
-    90deg,
-    rgba(65, 217, 255, 0.22),
-    rgba(255, 160, 77, 0.22)
+    180deg,
+    rgba(255, 255, 255, 0.3),
+    rgba(255, 255, 255, 0.08) 55%,
+    rgba(255, 255, 255, 0.08)
   );
+}
+
+#screen-mode-select.two {
+  color: var(--accent-primary-bright);
+  filter: brightness(1.12) drop-shadow(0 0 12px rgba(65, 217, 255, 0.32))
+    drop-shadow(0 0 12px rgba(255, 160, 77, 0.28)) var(--panel-drop-shadow);
+}
+
+#screen-mode-select.two::before {
+  background:
+    linear-gradient(
+        90deg,
+        var(--accent-primary),
+        var(--accent-player2)
+      )
+      left / 4px 100% no-repeat,
+    linear-gradient(
+      180deg,
+      var(--panel-edge),
+      var(--panel-edge-dim) 55%,
+      var(--panel-edge-dim)
+    );
 }
 
 /* --- Phase 14: ghost toggle (G) on the title card --------------------------- */
 
-/* Smaller sibling of the mode pill; cyan when the ghost is armed */
+/* Smaller sibling of the mode pill. OFF stays de-emphasized; ON arms the
+ * cyan glowing selection state (accent bar + halo + brightness step). */
 #screen-ghost-select {
   margin-top: 10px;
   font-size: 15px;
   font-weight: bold;
   letter-spacing: 4px;
   color: rgba(255, 255, 255, 0.55);
-  border: 1px solid rgba(255, 255, 255, 0.3);
-  border-radius: 8px;
   padding: 5px 18px;
   display: inline-block;
 }
 
+#screen-ghost-select::before {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.22),
+    rgba(255, 255, 255, 0.06) 55%,
+    rgba(255, 255, 255, 0.06)
+  );
+}
+
 #screen-ghost-select.on {
-  color: #7fe9ff;
-  border-color: rgba(127, 233, 255, 0.7);
+  color: var(--accent-primary-bright);
+  filter: brightness(1.1) drop-shadow(0 0 10px rgba(65, 217, 255, 0.35))
+    var(--panel-drop-shadow);
+}
+
+#screen-ghost-select.on::before {
+  background:
+    linear-gradient(
+        90deg,
+        var(--accent-primary-bright),
+        var(--accent-primary)
+      )
+      left / 3px 100% no-repeat,
+    linear-gradient(
+      180deg,
+      rgba(127, 233, 255, 0.6),
+      rgba(127, 233, 255, 0.12) 55%,
+      rgba(127, 233, 255, 0.12)
+    );
 }
 
 /* --- Phase 15: championship mode --------------------------------------------- */
 
-/* Series pill (V): gold while CHAMPIONSHIP is armed */
+/* Series pill (V): same de-emphasized default; CHAMPIONSHIP arms the gold
+ * glowing state (gold accent bar + halo + brightness step). */
 #screen-champ-select {
   margin-top: 10px;
   font-size: 15px;
   font-weight: bold;
   letter-spacing: 4px;
   color: rgba(255, 255, 255, 0.55);
-  border: 1px solid rgba(255, 255, 255, 0.3);
-  border-radius: 8px;
   padding: 5px 18px;
   display: inline-block;
 }
 
-#screen-champ-select.on {
-  color: #ffd23d;
-  border-color: rgba(255, 210, 61, 0.75);
+#screen-champ-select::before {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.22),
+    rgba(255, 255, 255, 0.06) 55%,
+    rgba(255, 255, 255, 0.06)
+  );
 }
 
-/* Track picker goes inert in championship mode (fixed series order) */
+#screen-champ-select.on {
+  color: var(--accent-gold);
+  filter: brightness(1.1) drop-shadow(0 0 10px rgba(255, 210, 61, 0.35))
+    var(--panel-drop-shadow);
+}
+
+#screen-champ-select.on::before {
+  background:
+    linear-gradient(90deg, var(--accent-gold), rgba(255, 210, 61, 0.7)) left / 3px
+      100% no-repeat,
+    linear-gradient(
+      180deg,
+      rgba(255, 210, 61, 0.6),
+      rgba(255, 210, 61, 0.12) 55%,
+      rgba(255, 210, 61, 0.12)
+    );
+}
+
+/* Track picker goes inert in championship mode (fixed series order) —
+ * 3.2: the inert row also drops the whole glowing selection treatment. */
 .track-select.disabled {
   opacity: 0.35;
+  background: none;
+  filter: none;
+  clip-path: none;
 }
 
 .track-select.disabled .track-arrow {
@@ -552,34 +1629,79 @@ body {
 #screen-champ-race {
   margin-top: 6px;
   min-height: 18px;
-  font-size: 14px;
+  font-size: var(--text-caption);
   letter-spacing: 3px;
-  color: #ffd23d;
+  color: var(--accent-gold);
 }
 
-/* Results screen: compact standings table under the RACE result */
+/* Single-race mode has no series line: collapse the reserved slot entirely
+ * (same :empty idiom as the streak pill) so the title card carries no dead
+ * height on the default screen. */
+#screen-champ-race:empty {
+  display: none;
+}
+
+/* Results screen: compact standings table under the RACE result. 4.1: the
+ * sidebar stays exactly where it was — it just joins the results language
+ * (gold hairline divider, zebra stripes, per-human accent bars). */
 .champ-divider {
-  margin-top: 16px;
+  margin-top: var(--space-4);
   padding-top: 10px;
-  border-top: 1px solid rgba(255, 255, 255, 0.25);
-  font-size: 14px;
+  border-top: 1px solid rgba(255, 210, 61, 0.35);
+  font-size: var(--text-caption);
   font-weight: bold;
   letter-spacing: 3px;
-  color: #ffd23d;
+  color: var(--accent-gold);
 }
 
 .champ-row {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-3);
   font-size: 17px;
   line-height: 1.8;
   text-align: left;
+  /* same full-width backing trick as .result-row — net zero x-shift */
+  padding: 0 8px;
+  margin: 0 -8px;
+}
+
+.champ-row.stripe {
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.05),
+    rgba(255, 255, 255, 0.015) 70%
+  );
 }
 
 .champ-row.player {
-  color: #41d9ff;
+  color: var(--accent-primary);
   font-weight: bold;
+  background:
+    linear-gradient(180deg, var(--accent-primary-bright), var(--accent-primary))
+      left / 3px 100% no-repeat,
+    linear-gradient(
+      90deg,
+      rgba(65, 217, 255, 0.12),
+      rgba(65, 217, 255, 0.03) 55%,
+      transparent 80%
+    );
+  filter: drop-shadow(0 0 8px rgba(65, 217, 255, 0.14));
+}
+
+.champ-row.player-two {
+  color: var(--accent-player2);
+  font-weight: bold;
+  background:
+    linear-gradient(180deg, #ffc08a, var(--accent-player2)) left / 3px 100%
+      no-repeat,
+    linear-gradient(
+      90deg,
+      rgba(255, 160, 77, 0.12),
+      rgba(255, 160, 77, 0.03) 55%,
+      transparent 80%
+    );
+  filter: drop-shadow(0 0 8px rgba(255, 160, 77, 0.14));
 }
 
 .champ-pos {
@@ -605,19 +1727,25 @@ body {
 
 /* Podium steps: silver / GOLD (center, tall, champion) / bronze */
 .podium-card {
-  max-width: calc(100vw - 24px);
+  max-width: calc(100vw - var(--inset-edge));
 }
 
+/* 4.2 champion line: gold with a sustained halo — text-shadow (the line is
+ * not clip-pathed, so no drop-shadow indirection is needed). */
 .podium-champion-line {
   margin-bottom: 18px;
-  font-size: 20px;
+  font-size: var(--text-body);
   font-weight: bold;
   letter-spacing: 4px;
-  color: #ffd23d;
+  color: var(--accent-gold);
+  text-shadow:
+    0 0 18px rgba(255, 210, 61, 0.55),
+    0 2px 0 rgba(0, 0, 0, 0.6);
 }
 
 .podium-star {
-  color: #ffe9b0;
+  color: var(--accent-heading);
+  text-shadow: 0 0 12px rgba(255, 233, 176, 0.6);
 }
 
 .podium-steps {
@@ -628,48 +1756,110 @@ body {
   margin-bottom: 18px;
 }
 
+/* 4.2 metallic podium steps, in the panel language. Each tier is a chamfered
+ * slab: the top two corners are cut with the plaque-scale chamfer, the fill
+ * is a banded metal gradient under a fine brushed-grain layer (pure CSS —
+ * zero assets), and the metal's edges are inset hairlines (inset shadows
+ * survive the clip; outer glow goes through filter: drop-shadow, as
+ * everywhere else in the system). The bright specular band sits at the top,
+ * deepening downward — dark enough that the cream/white step text keeps its
+ * contrast. */
 .podium-step {
+  --chamfer: var(--chamfer-plaque);
+  /* fine vertical brushing shared by every tier (background layer 1) */
+  --metal-grain: repeating-linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.05) 0 1px,
+    rgba(255, 255, 255, 0) 1px 3px
+  );
+  position: relative;
   width: 150px;
-  padding: 12px 10px;
-  border-radius: 10px 10px 0 0;
-  border: 2px solid rgba(255, 255, 255, 0.4);
-  background: rgba(255, 255, 255, 0.08);
+  padding: var(--space-3) 10px;
   text-align: center;
+  clip-path: polygon(
+    var(--chamfer) 0,
+    calc(100% - var(--chamfer)) 0,
+    100% var(--chamfer),
+    100% 100%,
+    0 100%,
+    0 var(--chamfer)
+  );
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.55);
+  filter: drop-shadow(0 8px 16px rgba(0, 0, 0, 0.45));
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.65);
 }
 
 .podium-step.gold {
   min-height: 150px;
-  border-color: #ffd23d;
-  background: linear-gradient(180deg, rgba(255, 210, 61, 0.28), rgba(255, 210, 61, 0.06));
-  box-shadow: 0 0 24px rgba(255, 210, 61, 0.35);
+  background: var(--metal-grain),
+    linear-gradient(
+      180deg,
+      rgba(255, 240, 180, 0.92) 0%,
+      rgba(255, 210, 61, 0.7) 14%,
+      rgba(150, 106, 20, 0.55) 34%,
+      rgba(70, 50, 10, 0.65) 58%,
+      rgba(202, 146, 30, 0.6) 80%,
+      rgba(62, 44, 9, 0.75) 100%
+    );
+  filter: drop-shadow(0 8px 16px rgba(0, 0, 0, 0.45))
+    drop-shadow(0 0 18px rgba(255, 210, 61, 0.35));
 }
 
 .podium-step.silver {
   min-height: 110px;
-  border-color: #c9d3dd;
-  background: linear-gradient(180deg, rgba(201, 211, 221, 0.22), rgba(201, 211, 221, 0.05));
+  background: var(--metal-grain),
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.85) 0%,
+      rgba(201, 211, 221, 0.6) 14%,
+      rgba(112, 124, 136, 0.5) 34%,
+      rgba(54, 62, 72, 0.62) 58%,
+      rgba(152, 164, 176, 0.55) 80%,
+      rgba(46, 53, 62, 0.75) 100%
+    );
+  filter: drop-shadow(0 8px 16px rgba(0, 0, 0, 0.45))
+    drop-shadow(0 0 14px rgba(201, 211, 221, 0.22));
 }
 
 .podium-step.bronze {
   min-height: 90px;
-  border-color: #cd8a4f;
-  background: linear-gradient(180deg, rgba(205, 138, 79, 0.22), rgba(205, 138, 79, 0.05));
+  background: var(--metal-grain),
+    linear-gradient(
+      180deg,
+      rgba(255, 208, 164, 0.9) 0%,
+      rgba(205, 138, 79, 0.65) 14%,
+      rgba(124, 76, 37, 0.55) 34%,
+      rgba(60, 36, 18, 0.65) 58%,
+      rgba(172, 110, 59, 0.6) 80%,
+      rgba(54, 32, 16, 0.75) 100%
+    );
+  filter: drop-shadow(0 8px 16px rgba(0, 0, 0, 0.45))
+    drop-shadow(0 0 14px rgba(205, 138, 79, 0.28));
+}
+
+/* The champion's slab burns a little brighter than its tier gradient. */
+.podium-step.champion {
+  filter: drop-shadow(0 8px 16px rgba(0, 0, 0, 0.45))
+    drop-shadow(0 0 26px rgba(255, 210, 61, 0.5));
 }
 
 .podium-pos {
-  font-size: 20px;
+  font-size: var(--text-body);
   font-weight: bold;
   letter-spacing: 3px;
   opacity: 0.9;
 }
 
-.gold .podium-pos { color: #ffd23d; }
-.silver .podium-pos { color: #c9d3dd; }
-.bronze .podium-pos { color: #cd8a4f; }
+.gold .podium-pos { color: var(--accent-gold); }
+.silver .podium-pos { color: var(--accent-silver); }
+.bronze .podium-pos { color: var(--accent-bronze); }
 
 .podium-step .result-swatch {
   display: inline-block;
-  margin-top: 8px;
+  margin-top: var(--space-2);
 }
 
 .podium-name {
@@ -687,11 +1877,11 @@ body {
 }
 
 .podium-crown {
-  margin-top: 8px;
+  margin-top: var(--space-2);
   font-size: 13px;
   font-weight: bold;
   letter-spacing: 3px;
-  color: #ffd23d;
+  color: var(--accent-gold);
   animation: blink 1.1s steps(2, start) infinite;
 }
 
@@ -710,17 +1900,28 @@ body {
 }
 
 .p-col.p1 h3 {
-  color: #41d9ff;
+  color: var(--accent-primary);
 }
 
 .p-col.p2 h3 {
-  color: #ffa04d;
+  color: var(--accent-player2);
 }
 
-/* Results: P2's row highlighted in the P2 accent (P1 stays cyan) */
+/* Results: P2's row highlighted in the P2 accent (P1 stays cyan). 4.1: same
+ * accent-bar recipe as .result-row.player, in orange. */
 .result-row.player-two {
-  color: #ffa04d;
+  color: var(--accent-player2);
   font-weight: bold;
+  background:
+    linear-gradient(180deg, #ffc08a, var(--accent-player2)) left / 4px 100%
+      no-repeat,
+    linear-gradient(
+      90deg,
+      rgba(255, 160, 77, 0.13),
+      rgba(255, 160, 77, 0.04) 55%,
+      transparent 80%
+    );
+  filter: drop-shadow(0 0 10px rgba(255, 160, 77, 0.16));
 }
 
 /* Split-screen HUD: compact duplicated panels per half, one centered minimap */
@@ -738,6 +1939,18 @@ body {
   top: 0;
   bottom: 0;
   pointer-events: none;
+  /* Task 1.4: the halves are tighter than 1P, so the whole chamfer scale
+   * halves inside them — the step vars drive every panel utility (and
+   * --chamfer re-points with them), so plaques/buttons added by later groups
+   * shrink automatically. No self-referencing calc: the values are written
+   * out at half of the :root steps. */
+  --chamfer: 9px;
+  --chamfer-card: 9px;
+  --chamfer-plaque: 5px;
+  --chamfer-button: 4px;
+  /* Group 2 additions at half scale: the health gauge step + notch period. */
+  --chamfer-gauge: 4px;
+  --health-notch: 15px;
 }
 
 .hud-half.left {
@@ -752,19 +1965,19 @@ body {
 
 .hud-half .hud-player-tag {
   position: absolute;
-  top: 16px;
-  left: 24px;
-  font-size: 20px;
+  top: var(--space-4);
+  left: var(--inset-edge);
+  font-size: var(--text-body);
   font-weight: bold;
   letter-spacing: 3px;
 }
 
 .accent-p1 {
-  color: #41d9ff;
+  color: var(--accent-primary);
 }
 
 .accent-p2 {
-  color: #ffa04d;
+  color: var(--accent-player2);
 }
 
 /* Compact clones of the classic HUD widgets, scoped to a half */
@@ -776,40 +1989,58 @@ body {
 }
 
 .hud-half .hud-race {
-  top: 12px;
-  right: 14px;
+  top: var(--space-4); /* 12px normalized to match the player tag's top inset */
+  /* The centered minimap overhangs ~66px into each half (132px canvas + 4px
+   * divider, both centered), so the inner-corner race block insets past it —
+   * task 2.5: nothing may overlap the divider or the minimap. */
+  right: calc(var(--space-4) + 72px);
   text-align: right;
+  padding: 5px 9px 7px; /* compact race panel (2.3) */
+  gap: 1px;
 }
 
 .hud-half .hud-lap {
   font-size: 22px;
   letter-spacing: 2px;
+  font-variant-numeric: tabular-nums;
 }
 
 .hud-half .hud-pos {
   font-size: 15px;
   letter-spacing: 2px;
   opacity: 0.95;
+  font-variant-numeric: tabular-nums;
 }
 
 .hud-half .hud-time {
   font-size: 15px;
+  font-variant-numeric: tabular-nums;
 }
 
 .hud-half .hud-best {
   font-size: 12px;
   opacity: 0.75;
+  font-variant-numeric: tabular-nums;
 }
 
 .hud-half .hud-speed {
-  right: 14px;
-  bottom: 14px;
+  right: var(--space-4); /* 14px normalized to the scale */
+  bottom: var(--space-4); /* 14px normalized to the scale */
+  min-width: 100px; /* compact speed plaque (2.1) */
+  padding: 4px 10px 5px;
+  gap: 2px;
   font-size: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-half .hud-speed-unit {
+  font-size: 9px;
+  letter-spacing: 2px;
 }
 
 .hud-half .hud-health {
-  left: 24px;
-  bottom: 14px;
+  left: var(--inset-edge);
+  bottom: var(--space-4); /* 14px normalized to match the speed readout */
 }
 
 .hud-half .hud-health-bar {
@@ -818,10 +2049,58 @@ body {
 }
 
 .hud-half .hud-power {
-  left: 24px;
-  bottom: 38px;
+  left: var(--inset-edge);
+  bottom: 38px; /* stack offset above the health bar, not an edge inset */
+  min-width: 92px; /* compact power slot (2.4) */
+  padding: 3px 8px 4px;
   font-size: 16px;
   letter-spacing: 2px;
+}
+
+.hud-half .hud-pos-plaque {
+  padding: 2px 7px;
+  min-width: 44px;
+}
+
+/* Compact score/combo per half: same bottom-left stack, tighter scale.
+ * Both halves get identical geometry — only the accent color differs. */
+.hud-half .hud-score {
+  bottom: 64px; /* stack offset above the half's power slot (38px) */
+}
+
+.hud-half .hud-score-value {
+  font-size: 16px;
+  letter-spacing: 1px;
+}
+
+.hud-half.right .hud-score-value {
+  color: var(--accent-player2);
+}
+
+.hud-half .hud-combo {
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.hud-half.right .hud-combo {
+  color: var(--accent-player2);
+}
+
+.hud-half .hud-combo-mult {
+  min-width: 28px;
+  font-size: 12px;
+}
+
+.hud-half .hud-combo-bar {
+  width: 70px;
+  height: 5px;
+}
+
+/* Hot combo tier (≥×2.5): gold tint on mult + bar. Declared after the
+ * half-scoped colors so it wins in both halves (equal-or-later cascade). */
+.hud-combo.hot,
+.hud-half .hud-combo.hot {
+  color: var(--accent-gold);
 }
 
 /* ONE minimap between the halves (CSS-shrunk; backing store unchanged) */
@@ -838,8 +2117,32 @@ body {
     height: 92px;
   }
 
+  /* phone minimap is 92px → half overhang + divider ≈ 50px */
+  .hud-half .hud-race {
+    right: calc(var(--space-4) + 50px);
+  }
+
   .hud-half .hud-lap {
     font-size: clamp(14px, 3.4vw, 22px);
+  }
+
+  .hud-half .hud-score {
+    /* power slot keeps its 38px offset; its framed slot box (2.4) is ~26px
+     * tall, so the score block moves up to stay clear of it */
+    bottom: 66px;
+  }
+
+  .hud-half .hud-score-value {
+    font-size: 13px;
+  }
+
+  .hud-half .hud-combo-mult {
+    min-width: 24px;
+    font-size: 11px;
+  }
+
+  .hud-half .hud-combo-bar {
+    width: 54px;
   }
 }
 
@@ -852,15 +2155,36 @@ body {
   z-index: 5;
 }
 
+/* 6.2 touch buttons join the panel language: a chamfered plaque per button —
+ * the shared clip recipe, the layered panel fill, a hairline ring and the
+ * drop-shadow depth — replacing the old outlined circle. The ring rides an
+ * inset box-shadow (survives the clip; the corner diagonals stay ring-less —
+ * the same recipe as #screen-banner/.hud-wrongway), the halo rides the filter.
+ * Contract kept: the element boxes below are unchanged (84px steer / 104px
+ * fire, both ≥ 44px), and the chamfered square's hit area is LARGER than the
+ * old circle's (border-radius clipped corner hits; clip-path only nibbles the
+ * 5–8px corner cuts). Multi-touch safety is untouched — per-pointer capture
+ * lives in touch.ts; hit-testing only sees the same element boxes. */
 .touch-btn {
   position: absolute;
   pointer-events: auto;
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 50%;
-  background: rgba(10, 14, 20, 0.45);
-  border: 3px solid rgba(255, 255, 255, 0.7);
+  --chamfer: var(--chamfer-button);
+  clip-path: polygon(
+    var(--chamfer) 0,
+    100% 0,
+    100% calc(100% - var(--chamfer)),
+    calc(100% - var(--chamfer)) 100%,
+    0 100%,
+    0 var(--chamfer)
+  );
+  background: linear-gradient(180deg, var(--panel-bg-top), var(--panel-bg-bottom));
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  filter: var(--panel-drop-shadow);
   color: #fff;
   font-weight: bold;
   text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.6);
@@ -870,9 +2194,21 @@ body {
   touch-action: none; /* no scroll/zoom gestures steal the press */
 }
 
+/* Pressed = the 3.2 selection recipe: cyan wash over the panel fill, bright
+ * hairline ring, cyan halo on the filter. Class-driven, no transitions —
+ * the press feedback lands on the same frame the pointer lands. */
 .touch-btn.active {
-  background: rgba(65, 217, 255, 0.35);
-  border-color: #41d9ff;
+  background:
+    linear-gradient(
+      180deg,
+      rgba(65, 217, 255, 0.35),
+      rgba(65, 217, 255, 0.12)
+    ),
+    linear-gradient(180deg, var(--panel-bg-top), var(--panel-bg-bottom));
+  box-shadow:
+    inset 0 0 0 1px rgba(127, 233, 255, 0.8),
+    inset 0 1px 0 rgba(127, 233, 255, 0.45);
+  filter: brightness(1.1) drop-shadow(0 0 12px rgba(65, 217, 255, 0.35));
 }
 
 #touch-steer-left,
@@ -892,7 +2228,7 @@ body {
 }
 
 #touch-fire {
-  right: 24px;
+  right: var(--inset-edge);
   bottom: 28px;
   width: 104px;
   height: 104px;
@@ -913,19 +2249,89 @@ body {
   bottom: 182px;
 }
 
+/* 1P only (#hud > .hud-score): lift the score block above the raised power
+ * slot; the split-screen halves don't lift their bottom-left stack. */
+.touch-mode #hud > .hud-score {
+  bottom: 218px;
+}
+
 /* --- Phase 8: responsive HUD — phone-sized viewports ------------------------ */
 
 @media (max-width: 700px) {
+  /* 6.1 phone chamfer compression: the decorative cuts drop one step so the
+   * shapes hand space back to content on phones (spec: decorations degrade
+   * rather than displace). Values are recorded in the :root token block. */
+  :root {
+    --chamfer-card: 12px;
+    --chamfer-plaque: 7px;
+    --chamfer-button: 5px;
+    --chamfer-gauge: 5px;
+  }
+
+  /* The halves re-point their own halved steps to stay half of the phone
+   * scale (values written out — no self-referencing calc, same as above). */
+  .hud-half {
+    --chamfer: 7px;
+    --chamfer-card: 7px;
+    --chamfer-plaque: 4px;
+    --chamfer-button: 3px;
+    --chamfer-gauge: 3px;
+  }
+
+  /* 6.1 2P bottom row: at 390px a half is ~195px wide — too narrow for the
+   * desktop 150px bar + 100px plaque side by side. Both compress (the 1P
+   * phone rules below already shrink their id twins; these mirror them for
+   * the class-only halves) and the half's edge inset condenses so both
+   * widgets keep clear corners without leaving their regions. */
+  .hud-half {
+    --inset-edge: 12px;
+  }
+
+  /* The right half's player tag sits on the inner (center) corner — the same
+   * corner the centered minimap overhangs (~50px at the phone size), and the
+   * race block already owns the next band in. Phone halves mirror the left
+   * half instead: tag in the OUTER top corner (the only free one), same 12px
+   * edge inset the left tag uses. */
+  .hud-half.right .hud-player-tag {
+    left: auto;
+    right: var(--inset-edge);
+  }
+
+  .hud-half .hud-health-bar {
+    width: min(110px, 28vw);
+  }
+
+  .hud-half .hud-speed {
+    /* content-sized (the value row reserves 3ch) instead of the 100px
+     * desktop min-width; the value stays ≥ caption size via the clamp */
+    min-width: 0;
+    padding: 3px 8px 4px;
+    font-size: clamp(13px, 4vw, 20px);
+  }
+
   /* Minimap canvas keeps its 170px backing store; CSS shrinks it visually */
   #hud-minimap {
     width: 110px;
     height: 110px;
   }
 
+  /* Title map keeps its 176px backing store; shrinks like the minimap so the
+   * card stays readable on phones (the frame centers it in the flow).
+   * 6.1: 96px — the compacted card's smallest decorative step, aligned with
+   * the centered 2P minimap, so the goals block growth no longer pushes the
+   * card past phone viewport height. */
+  .title-track-map {
+    width: 96px;
+    height: 96px;
+  }
+
   #hud-speed {
     font-size: clamp(18px, 4vw, 28px);
     right: 14px;
-    bottom: 12px;
+    bottom: var(--space-3);
+    /* condensed speed plaque (2.1): tighter padding, smaller footprint */
+    min-width: 118px;
+    padding: 5px 10px 6px;
   }
 
   #hud-lap {
@@ -937,12 +2343,13 @@ body {
     font-size: clamp(13px, 3vw, 20px);
   }
 
-  #hud-best {
-    font-size: clamp(11px, 2.6vw, 14px);
-  }
+  /* #hud-best needs no override: var(--text-caption) is this exact clamp. */
 
   #hud-power {
     font-size: clamp(14px, 3.2vw, 22px);
+    /* condensed power slot (2.4) */
+    min-width: 96px;
+    padding: 3px 9px 4px;
   }
 
   #hud-health-bar {
@@ -952,16 +2359,15 @@ body {
   .title-card,
   .results-card {
     padding: 20px 22px;
-    max-width: calc(100vw - 24px);
+    max-width: calc(100vw - var(--inset-edge));
   }
 
   .title-card h1 {
-    font-size: clamp(34px, 9vw, 72px);
+    /* font-size needs no override: var(--text-display) is this exact clamp. */
     letter-spacing: clamp(3px, 1.5vw, 12px);
   }
 
   #screen-track-name {
-    font-size: clamp(20px, 5.5vw, 34px);
     min-width: 0;
   }
 
@@ -978,9 +2384,7 @@ body {
     min-width: 100px;
   }
 
-  .press {
-    font-size: clamp(14px, 3.5vw, 20px);
-  }
+  /* .press needs no override: var(--text-body) is this exact clamp. */
 
   #screen-countdown {
     font-size: clamp(64px, 20vw, 140px);
@@ -999,6 +2403,19 @@ body {
     font-size: clamp(14px, 3.8vw, 22px);
   }
 
+  /* 6.1: a medal callout + all five columns exceeds a phone row's width, and
+   * the squeezed chip's nowrap text clipped inside its own box. The chip
+   * takes its own line instead — content degrades to a second row, nothing
+   * clips or displaces. */
+  .result-row {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+
+  .result-row .result-medal {
+    flex: 0 0 100%;
+  }
+
   .result-name {
     width: auto;
   }
@@ -1010,7 +2427,7 @@ body {
   /* Phase 15: keep race result + standings stacked on one phone screen */
   .champ-divider {
     margin-top: 10px;
-    padding-top: 8px;
+    padding-top: var(--space-2);
     font-size: clamp(11px, 3vw, 14px);
   }
 
@@ -1020,12 +2437,12 @@ body {
   }
 
   .podium-steps {
-    gap: 8px;
+    gap: var(--space-2);
   }
 
   .podium-step {
     width: min(150px, 28vw);
-    padding: 8px 4px;
+    padding: var(--space-2) var(--space-1);
   }
 
   .podium-step.gold {
@@ -1046,6 +2463,100 @@ body {
 
   .podium-champion-line {
     font-size: clamp(13px, 4vw, 20px);
+  }
+}
+
+/* --- Title-card compaction for short viewports ------------------------------ */
+
+/* The full title card (heading + track select + map + goals + streak + tank
+ * card + mode row + controls) is ~980px tall and centered, so on phones and
+ * laptop-height windows it clips the H1 off the top edge and the press line
+ * off the bottom one. One combined query gives phones and short desktop
+ * windows the same tightened vertical rhythm; every rule restyles the SAME
+ * selector with shared tokens/clamps — nothing is renamed, moved or hidden. */
+@media (max-width: 700px), (max-height: 1000px) {
+  .title-card {
+    /* Phone parity; steps the desktop 36px down. 6.1: one more step down —
+     * with the goals block (title-attract 6.3) grown to four rows the 20px
+     * padding let the card clip the h1/press line at 390×844. */
+    padding: 16px 20px;
+  }
+
+  .title-card h1 {
+    font-size: min(var(--text-display), 52px);
+  }
+
+  .subtitle {
+    margin-top: var(--space-1);
+    font-size: var(--text-caption); /* fits one line on phones */
+    letter-spacing: 3px;
+  }
+
+  .track-select {
+    margin-top: var(--space-3);
+    /* 6.1: condense the selector plaques' padding with the card's rhythm */
+    padding: 7px 18px;
+  }
+
+  #screen-best-times {
+    /* 6.1: the goals plaque's side padding follows the card in */
+    padding: 2px 10px;
+  }
+
+  #screen-tank-stats {
+    margin-top: var(--space-2);
+  }
+
+  .stat-row {
+    line-height: 1.35;
+  }
+
+  #screen-mode-select {
+    margin-top: var(--space-3);
+    padding: var(--space-2) var(--space-4);
+    font-size: 18px;
+    letter-spacing: 4px;
+  }
+
+  #screen-ghost-select,
+  #screen-champ-select {
+    margin-top: var(--space-2);
+  }
+
+  .controls {
+    /* display:block + fit-content: with the compacted mode row there is now
+     * room for the inline-block controls to join that line, so pin the list
+     * to its own centered line (same visual as the wide layout). */
+    display: block;
+    width: fit-content;
+    margin: var(--space-2) auto var(--space-2);
+    font-size: var(--text-caption);
+    line-height: 1.35;
+  }
+
+  .press {
+    margin-top: var(--space-2);
+  }
+
+  .goal-row {
+    line-height: 1.3;
+  }
+}
+
+/* Short desktop windows keep the flanked map, but the compacted card is
+ * max-content narrow, so the wide layout's 176px flank no longer clears the
+ * goals grid — use the centered minimap's 132px step, pinned to the card's
+ * own top-right corner. (Phones are under 1024px: their in-flow map keeps
+ * the 110px mobile size.) */
+@media (min-width: 1024px) and (max-height: 1000px) {
+  .title-track-map-frame {
+    top: 110px;
+    right: var(--space-4);
+  }
+
+  .title-track-map {
+    width: 132px;
+    height: 132px;
   }
 }
 
@@ -1099,19 +2610,40 @@ body {
 }
 
 /* WRONG WAY! banner, centered in the upper area of one view. .active holds the
- * element visible and strobes it — deliberate, it's safety-critical feedback. */
+ * element visible and strobes it — deliberate, it's safety-critical feedback.
+ * 5.2 refresh: the warning reads in the panel language — a dark chamfered
+ * plaque with a red hairline ring (inset shadows survive the clip; corner
+ * diagonals stay ring-less, same degradation as the callout chips) — while
+ * the .active flash behavior and timing below are unchanged. */
 .hud-wrongway {
   position: absolute;
   top: 18%;
   left: 0;
   right: 0;
+  width: fit-content;
+  margin: 0 auto;
+  padding: 2px 24px 4px;
   text-align: center;
   font-size: clamp(24px, 7vw, 44px);
   font-weight: bold;
   letter-spacing: 6px;
-  color: #e05a4e;
+  color: var(--accent-danger);
   text-shadow: 3px 3px 0 rgba(0, 0, 0, 0.6);
   visibility: hidden;
+  --chamfer: var(--chamfer-plaque);
+  clip-path: polygon(
+    var(--chamfer) 0,
+    100% 0,
+    100% calc(100% - var(--chamfer)),
+    calc(100% - var(--chamfer)) 100%,
+    0 100%,
+    0 var(--chamfer)
+  );
+  background: linear-gradient(180deg, var(--panel-bg-top), var(--panel-bg-bottom));
+  box-shadow:
+    inset 0 0 0 1px rgba(224, 90, 78, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  filter: var(--panel-drop-shadow);
 }
 
 .hud-wrongway.active {
@@ -1138,14 +2670,15 @@ body {
   font-size: 18px;
   font-weight: bold;
   letter-spacing: 2px;
-  color: #ffd23d;
+  color: var(--accent-gold);
   white-space: nowrap;
   opacity: 0;
+  font-variant-numeric: tabular-nums;
 }
 
 .hud-half .hud-lap-pop {
   font-size: 14px;
-  margin-top: 4px;
+  margin-top: var(--space-1);
 }
 
 .hud-lap-pop.show {
@@ -1205,7 +2738,7 @@ body {
 /* Direction chip beside the POS readout: ▲ gained / ▼ lost. */
 .hud-pos-chip {
   position: absolute;
-  right: calc(100% + 8px);
+  right: calc(100% + var(--space-2));
   top: 45%;
   font-size: 16px;
   font-weight: bold;
@@ -1213,11 +2746,11 @@ body {
 }
 
 .hud-pos-chip.gain {
-  color: #41d9ff;
+  color: var(--accent-primary);
 }
 
 .hud-pos-chip.loss {
-  color: #e05a4e;
+  color: var(--accent-danger);
 }
 
 .hud-pos-chip.show {
@@ -1253,6 +2786,26 @@ body {
   }
   60% {
     transform: scale(0.95);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* Score payout pop (skill-score 3.2): scale-bump + settle on every award.
+ * Anchored left so the zero-padded readout doesn't swim; color is left alone
+ * so the per-half accent survives the pop. */
+.hud-score-value.pop {
+  animation: scorePop 0.35s ease-out;
+  transform-origin: 0 50%;
+}
+
+@keyframes scorePop {
+  0% {
+    transform: scale(1.22);
+  }
+  55% {
+    transform: scale(0.96);
   }
   100% {
     transform: scale(1);
@@ -1302,6 +2855,82 @@ body {
 
   .hud-power.pop {
     animation: hudBreathe 0.35s ease-in-out;
+  }
+
+  .hud-score-value.pop {
+    animation: hudBreathe 0.35s ease-in-out;
+  }
+
+  /* Card entrances: gentle opacity fade only — no transform in the keyframes,
+   * so the card never moves mid-entrance (geometry is identical to settled). */
+  .card-enter {
+    animation: cardEnterFade 0.5s ease-out both;
+  }
+
+  @keyframes cardEnterFade {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  /* 3.3 title entrance stagger: each child's cascade becomes the same gentle
+   * opacity fade (only the animation-name is re-pointed, so the 80ms delays
+   * and 0.35s durations carry over — the whole stagger stays under 1.5s).
+   * Selector mirrors the base rule's :not(.press) so the press blink survives
+   * here too. */
+  .title-card.card-enter > *:not(.press) {
+    animation-name: titleChildFade;
+  }
+
+  @keyframes titleChildFade {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  /* 4.1/4.2 results + podium stagger: same re-point onto the shared fade —
+   * the 80ms delays and 0.35s durations carry over from the base rules, so
+   * the cascade order and the ≤1.5s settle are preserved, minus the slide. */
+  .results-card.card-enter > *:not(.press),
+  .podium-card.card-enter .podium-step {
+    animation-name: titleChildFade;
+  }
+
+  /* 4.1 callout shine sweep: reduced to nothing — the band never paints, the
+   * chip itself just appears with its entrance fade. */
+  .callout::after {
+    animation: none;
+    opacity: 0;
+  }
+
+  /* 3.3/3.4 backdrop vignette: vignetteIn is already a plain opacity fade, so
+   * reduce drops the animation entirely — the frame appears instantly, and it
+   * still vanishes completely (class toggle) when a race starts. */
+  #screens.title-backdrop::after {
+    animation: none;
+  }
+
+  /* 5.2 banner plaque: bannerFade's scale punch becomes the same opacity-only
+   * fade on the unchanged 2.2s auto-fade schedule (the plaque backing never
+   * moves; it just fades in and out with the text). */
+  #screen-banner.show {
+    animation: hudFade 2.2s ease-out forwards;
+  }
+
+  /* 5.3 whole-change audit: the press-line blink and the podium crown hard-
+   * strobe visibility (pre-existing `blink` keyframes — flagged: not added by
+   * this change, re-pointed here because the audit found no existing override
+   * and the effect is a strobe). Reduce turns both into a gentle opacity
+   * breathe — still attention-drawing, never on/off. */
+  .blink,
+  .podium-crown {
+    animation: hudBreathe 1.4s ease-in-out infinite alternate;
   }
 
   @keyframes hudFade {

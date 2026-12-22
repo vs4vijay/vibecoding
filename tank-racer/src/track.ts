@@ -9,6 +9,7 @@ import {
   type Vec2,
 } from "./spline";
 import { applySpeedBoost, type TankState } from "./tank";
+import type { MedalTimes } from "./score";
 
 // ---------------------------------------------------------------------------
 // Circuit definitions (Phase 6) — a circuit is data; buildTrack/createTrack
@@ -55,6 +56,13 @@ export interface TrackDef {
   roadHalfWidth?: number;
   /** Spline t-ranges surfaced with low-grip ice (Phase 11 GLACIER LOOP). */
   icePatches?: { from: number; to: number }[];
+  /**
+   * Reward-loop 5.2: total-time medal targets in seconds for the 3-lap race
+   * (gold < silver < bronze; at-or-under wins the tier — see medalFor in
+   * src/score.ts). Tuned from `bun scripts/sim-ai.ts` clean-AI baselines;
+   * per-track baselines recorded next to each definition below.
+   */
+  medalTimes: MedalTimes;
 }
 
 const DUST_BOWL: TrackDef = {
@@ -86,6 +94,10 @@ const DUST_BOWL: TrackDef = {
   },
   skyColor: 0x7ec8f0, // bright desert sky
   groundColor: 0xd9b56e,
+  // Sim baseline (bun scripts/sim-ai.ts, 3 clean AI, 3 laps): 1:34.2–1:34.6,
+  // best lap 30.9. Gold ≈ baseline −2s (near-clean fast run), silver +6,
+  // bronze +11 ≈ mid-pack human finish.
+  medalTimes: { gold: 92, silver: 98, bronze: 105 },
 };
 
 const CANYON_RUN: TrackDef = {
@@ -117,6 +129,9 @@ const CANYON_RUN: TrackDef = {
   },
   skyColor: 0xf0b478, // warm canyon dusk
   groundColor: 0xdfa96a,
+  // Sim baseline (bun scripts/sim-ai.ts, 3 clean AI, 3 laps): 1:55.2–1:55.3,
+  // best lap 37.9. Gold ≈ baseline −2s, silver +6, bronze +13 ≈ mid-pack.
+  medalTimes: { gold: 113, silver: 119, bronze: 126 },
 };
 
 const GLACIER_LOOP: TrackDef = {
@@ -148,6 +163,10 @@ const GLACIER_LOOP: TrackDef = {
   },
   skyColor: 0xbfe0f5, // pale ice-blue sky + fog tint
   groundColor: 0xeef4fa, // snowfield
+  // Sim baseline (bun scripts/sim-ai.ts, 3 clean AI, 3 laps): 1:50.2–1:50.5,
+  // best lap 36.3. Gold ≈ baseline −2s, silver +6, bronze +11 ≈ mid-pack
+  // (ice patches make the human side harder, so the ladder stays tight).
+  medalTimes: { gold: 108, silver: 114, bronze: 121 },
   roadHalfWidth: 8, // ~16u wide road — room to slide
   icePatches: [
     // Low-grip sections on the three big sweepers; visualized as lighter
@@ -198,6 +217,10 @@ const METRO_RUSH: TrackDef = {
   groundColor: 0x161a2b, // dark asphalt plaza
   hemiIntensity: 1.35, // boosted ambient so gameplay stays readable at night
   sunIntensity: 0.55, // dim "moon" — shadows still read, mood stays dark
+  // Sim baseline (bun scripts/sim-ai.ts, 3 clean AI, 3 laps): 2:09.1–2:10.2,
+  // best lap 42.8. Gold ≈ baseline −2s, silver +7, bronze +14 ≈ mid-pack
+  // (longest, tightest circuit gets the widest bronze margin).
+  medalTimes: { gold: 127, silver: 134, bronze: 141 },
 };
 
 /** All selectable circuits (Phase 6) — order = title-screen cycle order. */
@@ -339,14 +362,129 @@ export interface Track {
   pads: BoostPad[];
 }
 
+// ---------------------------------------------------------------------------
+// Track outline schematic (title-attract-mode D7) — one fit/draw source for
+// the in-race minimap and the title card's map preview.
+// ---------------------------------------------------------------------------
+
+/** Coarse loop polyline: `samples` spline points, outline[0] = start/finish. */
+export function buildOutline(points: Vec2[], samples = 120): Vec2[] {
+  const outline: Vec2[] = [];
+  for (let s = 0; s < samples; s++) outline.push(getPoint(points, s / samples));
+  return outline;
+}
+
+export interface OutlineFit {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  /** World→canvas scale that fits the loop in `size` minus the margin. */
+  scale: number;
+}
+
+/**
+ * Fit math shared by every outline renderer: bounds of the loop plus the
+ * uniform scale that centers it in a square canvas of `size` px with a
+ * `margin` px inset (12 = the classic minimap margin).
+ */
+export function fitTrackOutline(
+  outline: Vec2[],
+  size: number,
+  margin = 12,
+): OutlineFit {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  for (const p of outline) {
+    minX = Math.min(minX, p.x);
+    maxX = Math.max(maxX, p.x);
+    minZ = Math.min(minZ, p.z);
+    maxZ = Math.max(maxZ, p.z);
+  }
+  const scale = Math.min(
+    (size - margin * 2) / (maxX - minX),
+    (size - margin * 2) / (maxZ - minZ),
+  );
+  return { minX, maxX, minZ, maxZ, scale };
+}
+
+export interface TrackOutlineOpts {
+  /** Draw a small start-line tick across the loop at outline[0] (t = 0). */
+  startLine?: boolean;
+  /** Stroke overrides — defaults reproduce the minimap's exact look. */
+  stroke?: string;
+  lineWidth?: number;
+  margin?: number;
+  /** Start-tick color; defaults to the UI cyan accent. */
+  startColor?: string;
+}
+
+/**
+ * Stroke the loop outline scaled to fit a square `size`×`size` canvas area.
+ * The HUD minimap and the title card's track preview both render through
+ * this so the schematic can never drift between the two.
+ */
+export function drawTrackOutline(
+  ctx: CanvasRenderingContext2D,
+  outline: Vec2[],
+  size: number,
+  opts: TrackOutlineOpts = {},
+): void {
+  if (outline.length === 0) return;
+  const margin = opts.margin ?? 12;
+  const { minX, maxX, minZ, maxZ, scale } = fitTrackOutline(
+    outline,
+    size,
+    margin,
+  );
+  const toCanvas = (p: Vec2): [number, number] => [
+    (p.x - minX) * scale + (size - (maxX - minX) * scale) / 2,
+    (p.z - minZ) * scale + (size - (maxZ - minZ) * scale) / 2,
+  ];
+
+  ctx.strokeStyle = opts.stroke ?? "rgba(255,255,255,0.85)";
+  ctx.lineWidth = opts.lineWidth ?? 3;
+  ctx.lineJoin = "round";
+  ctx.beginPath();
+  const [x0, y0] = toCanvas(outline[0]);
+  ctx.moveTo(x0, y0);
+  for (const p of outline) {
+    const [x, y] = toCanvas(p);
+    ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+  ctx.stroke();
+
+  if (opts.startLine) {
+    const [sx, sy] = toCanvas(outline[0]);
+    const [ax, ay] = toCanvas(outline[1]);
+    // Perpendicular of the entry direction, in canvas space
+    let nx = -(ay - sy);
+    let ny = ax - sx;
+    const len = Math.hypot(nx, ny) || 1;
+    nx /= len;
+    ny /= len;
+    const half = Math.max(7, (opts.lineWidth ?? 3) * 2.5);
+    ctx.strokeStyle = opts.startColor ?? "#41d9ff";
+    ctx.lineWidth = 3;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(sx - nx * half, sy - ny * half);
+    ctx.lineTo(sx + nx * half, sy + ny * half);
+    ctx.stroke();
+    ctx.lineCap = "butt"; // don't leak the round cap into later draws
+  }
+}
+
 export function createTrack(def: TrackDef): Track {
   const points = def.points;
   const table = buildClosestTable(points, 1000);
   const halfWidth = def.roadHalfWidth ?? ROAD_HALF_WIDTH;
 
-  // Coarse outline reused by the minimap
-  const outline: Vec2[] = [];
-  for (let s = 0; s < 120; s++) outline.push(getPoint(points, s / 120));
+  // Coarse outline reused by the minimap + title map preview
+  const outline = buildOutline(points);
 
   const group = new THREE.Group();
 

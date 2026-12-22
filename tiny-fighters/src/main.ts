@@ -20,6 +20,10 @@ import { createBattleScene } from "./ui/scenes/battle";
 import { createResultsScene } from "./ui/scenes/results";
 import { loadAtlas } from "./render/atlas";
 import type { Assets } from "./render/types";
+import { createMapper } from "./input/mapper";
+import { domViewportSource, installCanvasFit } from "./ui/fit-canvas";
+// D7: overlay stylesheet (extracted from index.html) + :root design tokens.
+import "./ui/styles.css";
 
 const TICK_MS = 1000 / 60;
 
@@ -35,6 +39,17 @@ async function main(): Promise<void> {
     return;
   }
 
+  // --- display fit (design D1, display-scaling spec) ---------------------------
+  // Contain-fit the fixed 960×540 logical view into the window: CSS box,
+  // DPR-scaled backing store, s·dpr ctx transform, and --ui-scale coupling the
+  // DOM overlay to the same scale. Presentation-only — the camera's arena
+  // letterbox mapping and all sim coordinates never change. #stage's grid
+  // centers the canvas; the page background shows through as letterbox bars.
+  // Re-fits live on resize / DPR change — no reload, either scene.
+  const gameCanvas = document.querySelector<HTMLCanvasElement>("#game");
+  if (gameCanvas === null) throw new Error("main: #game canvas missing");
+  installCanvasFit({ canvas: gameCanvas, scaleRoot: document.documentElement }, domViewportSource());
+
   // --- content ---------------------------------------------------------------
   let cache;
   try {
@@ -45,6 +60,15 @@ async function main(): Promise<void> {
     return;
   }
   const simContext = { sheets: cache.sheets, weapons: cache.weapons, items: cache.items };
+
+  // D4 (match-setup-screens spec): Fighter Select blits `<charId>_idle`
+  // portraits at scene build, so the fighters atlas is preloaded here
+  // alongside content — props/fx/bg stay lazy (battle loads them). Failure
+  // keeps boot unblocked: select applies the magenta-box art policy.
+  const fighters = await loadAtlas(
+    "assets/atlas/fighters.png",
+    "assets/atlas/fighters.json",
+  ).catch((): null => null);
 
   // --- audio -----------------------------------------------------------------
   const audio = createAudio();
@@ -60,6 +84,12 @@ async function main(): Promise<void> {
   const host = document.getElementById("ui");
   if (host === null) throw new Error("main: #ui host missing");
   const sm = new SceneManager();
+  // D3: ONE live Mapper at boot. Persisted remaps under tiny.bindings.v1 load
+  // here once and drive gameplay, menus, the remap overlay and the Controls
+  // screen through SceneCtx.bindings. Corrupt payloads keep the mapper's
+  // sanitize-and-ignore path — boot never crashes on bad storage.
+  const bindings = createMapper({ humanSlots: [0, 1, 2, 3] });
+  if (typeof localStorage !== "undefined") bindings.loadBindings(localStorage);
   const factories: SceneFactories = {
     title: () => createTitleScene(),
     mode: () => createModeScene(),
@@ -68,7 +98,7 @@ async function main(): Promise<void> {
     battle: () => createBattleScene(() => ({ ctx: simContext, stages: cache.stages }), loadBattleArt),
     results: () => createResultsScene(),
   };
-  const ctx = createSceneCtx(sm, audio, factories);
+  const ctx = createSceneCtx(sm, audio, factories, bindings, fighters);
   sm.mount(host, ctx);
   ctx.goto("title");
 

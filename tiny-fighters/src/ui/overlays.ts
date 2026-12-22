@@ -1,10 +1,10 @@
 // src/ui/overlays.ts — transient overlay builders: Pause menu and the key
 // remap capture screen (spec §4 Options, reachable from Title and Pause).
 // Overlays ride SceneManager's overlay stack; they are never scenes.
-import { el, PLAYER_COLORS } from "./kit";
-import { createMapper, BINDINGS_KEY } from "../input/mapper";
-import type { Action } from "../input/keyboard";
-import type { EventTargetLike } from "../input/keyboard";
+import { el, menu, onMenuKeys, PLAYER_COLORS } from "./kit";
+import type { MenuController } from "./kit";
+import type { Mapper } from "../input/mapper";
+import type { Action, EventTargetLike, Keymap } from "../input/keyboard";
 
 const ACTIONS: readonly Action[] = ["attack", "jump", "defend", "up", "down", "left", "right"];
 
@@ -12,32 +12,85 @@ function storage(): Storage | undefined {
   return typeof localStorage === "undefined" ? undefined : localStorage;
 }
 
-/** Pause overlay: Resume / Remap / Quit. Freezes nothing itself — the battle
- * scene gates its tick on the overlay being open. */
-export function buildPauseOverlay(handlers: {
+/** Pause overlay carrier: the root rides SceneManager's overlay stack, the
+ * cursor is exposed for gamepad navigation (polled by the battle scene), and
+ * dispose() detaches the overlay's document key + pointer listeners. */
+export interface PauseOverlay {
+  root: HTMLElement;
+  cursor: MenuController;
+  dispose(): void;
+}
+
+/**
+ * Pause overlay on the shared kit menu() controller (design D6, battle-hud
+ * spec): RESUME is selected from construction, keyboard (remap-aware keymaps)
+ * moves/confirms, click activates. RESUME and the pause key itself (handled by
+ * the battle scene's togglePause close path) both resume; REMAP and QUIT keep
+ * their behavior. MUTE calls ctx.audio.toggleMute() — persistence lives in
+ * audio.ts under exactly tiny.muted — and the label reflects the state
+ * (initial paint from isMuted, then from toggleMute's return).
+ */
+export function buildPauseOverlay(deps: {
+  audio: { toggleMute(): boolean; isMuted?(): boolean };
   onResume(): void;
   onRemap(): void;
   onQuit(): void;
-}): HTMLElement {
+  /** Shared mapper's effective keymaps (design D3) so remaps drive the menu. */
+  keymaps?: Keymap[];
+}): PauseOverlay {
   const root = el("div", { cls: "overlay pause" });
   root.appendChild(el("div", { cls: "panel-title", text: "PAUSED" }));
-  root.appendChild(el("div", { cls: "card action", text: "RESUME", onClick: handlers.onResume }));
-  root.appendChild(el("div", { cls: "card action", text: "REMAP", onClick: handlers.onRemap }));
-  root.appendChild(el("div", { cls: "card action", text: "QUIT TO MENU", onClick: handlers.onQuit }));
-  return root;
+
+  const paintMute = (muted: boolean): void => {
+    items[2]!.textContent = `SOUND: ${muted ? "OFF" : "ON"}`;
+  };
+  const items = [
+    el("div", { cls: "card action", text: "RESUME" }),
+    el("div", { cls: "card action", text: "REMAP" }),
+    el("div", { cls: "card action", text: "SOUND: ON" }),
+    el("div", { cls: "card action", text: "QUIT TO MENU" }),
+  ];
+  paintMute(deps.audio.isMuted?.() ?? false);
+
+  const cursor = menu(items, (i) => {
+    if (i === 0) deps.onResume();
+    else if (i === 1) deps.onRemap();
+    else if (i === 2) paintMute(deps.audio.toggleMute());
+    else deps.onQuit();
+  });
+  for (const item of items) root.appendChild(item);
+
+  // Any human's keys drive the menu (battle-hud spec: escapable/resumable
+  // from every device); slots 0..3 = the mapper's human slot universe.
+  const disposeKeys = onMenuKeys(globalThis.document, [0, 1, 2, 3], (_slot, action) => {
+    if (action === "up") cursor.move(-1);
+    else if (action === "down") cursor.move(+1);
+    else if (action === "attack") cursor.activate();
+  }, deps.keymaps);
+
+  return {
+    root,
+    cursor,
+    dispose() {
+      disposeKeys();
+      cursor.dispose();
+    },
+  };
 }
 
 /**
  * Remap capture overlay: pick a player, then an action; the next keydown
- * binds. Duplicate codes across players are flagged inline (mapper rule) and
- * NOT persisted. Close discards nothing — successful binds persist immediately
- * under tiny.bindings.v1.
+ * binds into the CALLER'S mapper (design D3 — the shared boot instance), so
+ * gameplay/menus/Controls see the change immediately with no reload. The
+ * duplicate guard is unchanged: cross-slot duplicate codes are flagged inline
+ * via mapper.duplicateErrors() evaluated on the final state (the mapper's
+ * rule releases the old claims within the slot; cross-slot dupes only warn).
+ * Close discards nothing — every successful bind persists immediately under
+ * tiny.bindings.v1.
  */
-export function buildRemapOverlay(handlers: { onClose(): void }): HTMLElement {
+export function buildRemapOverlay(handlers: { onClose(): void }, mapper: Mapper): HTMLElement {
   const root = el("div", { cls: "overlay remap" });
-  const mapper = createMapper({ humanSlots: [0, 1, 2, 3] });
   const store = storage();
-  if (store !== undefined) mapper.loadBindings(store);
 
   const status = el("div", { cls: "hint", text: "Pick player, then action; press a key to bind." });
   let selectedSlot = 0;
@@ -63,11 +116,11 @@ export function buildRemapOverlay(handlers: { onClose(): void }): HTMLElement {
     if (typeof code !== "string" || code === "Escape") return;
     ev.preventDefault();
     if (pendingAction === null) return;
-    const dups = mapper.duplicateErrors();
-    status.textContent = `P${selectedSlot + 1} ${pendingAction} ← ${code}` +
-      (dups.length > 0 ? ` ⚠ ${dups.join("; ")}` : "");
+    mapper.remap(selectedSlot, pendingAction, code);   // bind into the shared mapper
     pendingAction = null;
-    paint();
+    paint();                                           // status shows the final bindings
+    const dups = mapper.duplicateErrors();             // unchanged guard, final state
+    if (dups.length > 0) status.textContent += ` ⚠ ${dups.join("; ")}`;
     if (store !== undefined) mapper.persistBindings(store);
   };
 
@@ -102,7 +155,6 @@ export function buildRemapOverlay(handlers: { onClose(): void }): HTMLElement {
 
   root.append(playerRow, actionRow, status, closeBtn);
   globalThis.document.addEventListener("keydown", capture);
-  void BINDINGS_KEY;
   return root;
 }
 

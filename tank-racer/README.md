@@ -27,6 +27,11 @@ oscillators).
 | `V`            | Toggle SINGLE RACE / CHAMPIONSHIP (title) |
 | `G`            | Toggle ghost-car replay (title) |
 
+**Perfect start** — tap the gas inside the short window around "GO!" (from
+~0.4s before to just after): a fresh press there launches you with a brief
+boost and a +50 bonus. Holding early, or pressing too late, starts you
+normally.
+
 ### 2-Player split-screen
 
 Press `C` on the title screen (or `Y` on a gamepad) to switch to **2 PLAYERS**.
@@ -75,6 +80,57 @@ and touch still work — last input wins each frame.
 
 Cycle tracks with `←`/`→`, tanks with `↑`/`↓` on the title screen; best lap
 and total times are saved per track in localStorage.
+
+## Score & combo
+
+Every race scores your driving, and every payout runs through one combo chain:
+
+| Event                                     | Points |
+| ----------------------------------------- | ------ |
+| Shell hit on a rival                      | +150   |
+| Wrecking a rival                          | +300   |
+| Near miss (close pass, no contact)        | +100   |
+| Drift tick (per 0.5s of sustained slide)  | +25    |
+| Perfect start (see [Controls](#controls)) | +50    |
+
+Each payout is multiplied by the current combo multiplier: discrete scoring
+events climb it in ×0.5 steps from ×1 up to a ×5 cap, and it decays back to
+×1 after ~3 seconds without an event (drift ticks refresh the window but
+never grow the chain; being wrecked resets it instantly). A near miss arms
+when you pass within ~3u of a rival with both tanks at speed, then pays once
+you've cleanly separated — with a short cooldown per rival. Drifts pay while
+you hold throttle through a slide at speed; a spin-out ends the chain. The
+live score/combo readout sits above the health bar (per half in 2P), and the
+per-track best score is saved alongside your best times.
+
+## Medals
+
+Single races (not championship) award each human finisher a medal against the
+track's total-time targets — at or under the time wins the tier:
+
+| Track        | Gold  | Silver | Bronze |
+| ------------ | ----- | ------ | ------ |
+| DUST BOWL    | 1:32  | 1:38   | 1:45   |
+| CANYON RUN   | 1:53  | 1:59   | 2:06   |
+| GLACIER LOOP | 1:48  | 1:54   | 2:01   |
+| METRO RUSH   | 2:07  | 2:14   | 2:21   |
+
+The tier shows on your results row (each player keeps their own in 2P), and
+your best tier per track appears in the title screen's goals block.
+
+## Title screen
+
+The title is an attract mode: the camera flies a slow lap of the selected
+circuit while the card shows that track's schematic map, its goals (best lap,
+best total, best score and best medal) and your day-streak pill. Starting a
+race blends the camera straight from the flyover onto the starting grid.
+
+## Day streak
+
+Finishing any race (single, 2P or championship) on consecutive calendar days
+counts them up on a "DAY n STREAK" pill on the title screen — display only:
+it never gates or alters gameplay. Same-day re-finishes leave the count
+unchanged and a missed day resets it to 1.
 
 ## Championship
 
@@ -158,12 +214,19 @@ bun run build   # typecheck + production build into dist/
 - `src/ai.ts` — spline-following driver brains with rubber-banding and firing
 - `src/weapons.ts` — shells, hits, spin-outs, wrecks + respawns
 - `src/powerups.ts` — crates, pickups, shield bubbles
-- `src/hud.ts` — DOM HUD (speed, health, power-up slot, lap/pos/time, minimap)
+- `src/hud.ts` — DOM HUD (speed, health, power-up slot, lap/pos/time,
+  score/combo, minimap)
 - `src/screens.ts` — title / countdown / banner / results overlays
+- `src/score.ts` — pure skill-score math: combo multiplier, drift ticks,
+  near-miss arm/confirm, perfect-start window, medal/streak helpers
 - `src/audio.ts` — WebAudio oscillator SFX + engine hum (created on first key
   press to satisfy autoplay policies), plus a procedural music loop and
   pause/resume via AudioContext suspension
 - `src/juice.ts` — cheap particle juice: drift dust, impact sparks, wreck bursts
+- `src/style.css` — the AAA presentation layer: DIN-style system-font
+  typography (no bundled webfonts), the shared chamfered-panel system, HUD
+  instrument framing and cinematic screen motion — pure CSS + inline SVG, so
+  the zero-binary-assets rule still holds
 
 ## scripts/sim-ai.ts
 

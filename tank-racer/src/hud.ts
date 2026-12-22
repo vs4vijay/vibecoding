@@ -1,10 +1,21 @@
 import type { World } from "./game";
 import type { TankState } from "./tank";
-import { TOTAL_LAPS } from "./track";
+import { TOTAL_LAPS, drawTrackOutline, fitTrackOutline } from "./track";
 import { formatRaceTime } from "./format";
+import { COMBO_WINDOW_S } from "./score";
 
 /** Boost pads use ×1.5; pickup boost is ×1.4 — used to distinguish the slot text. */
 const PICKUP_BOOST_MULT = 1.4;
+
+/** Multiplier at which the combo indicator tints gold (top of the chain). */
+const COMBO_HOT_TIER = 2.5;
+
+/** Score readout width — zero-padded arcade counter (rolls over gracefully). */
+const SCORE_DIGITS = 6;
+
+/** Ordinal position plaque labels (AAA-ui-overhaul 2.3). Races are 4 tanks;
+ * anything out of range falls back to "NTH" defensively. */
+const ORDINALS = ["1ST", "2ND", "3RD", "4TH"] as const;
 
 /** Phase 13 player accents (match the on-screen tank liveries). */
 const P1_COLOR = "#41d9ff";
@@ -19,6 +30,13 @@ interface PanelRefs {
   best: HTMLDivElement;
   healthFill: HTMLDivElement;
   power: HTMLDivElement;
+  // Score readout + combo indicator (skill-score 3.2). `score` is the value
+  // line and the pop target; combo = indicator row, comboMult = "×N" text,
+  // comboFill = the window-timer bar fill.
+  score: HTMLDivElement;
+  combo: HTMLDivElement;
+  comboMult: HTMLDivElement;
+  comboFill: HTMLDivElement;
   // Transient event elements (hit vignette, wrong-way banner, lap/pos pops).
   // Only the on*() API touches these — updatePanel's cached writer never does,
   // and buildHud recreates them fresh so no transient class survives a rebuild.
@@ -38,10 +56,18 @@ interface PanelCache {
   hpPct: number;
   hpColor: string;
   power: string | null;
+  score: string;
+  mult: string;
+  comboPct: number;
+  comboTier: string;
+  /** Last-seen payout stamp — a strictly newer stamp replays the pop. */
+  payoutAt: number;
 }
 
 interface Panel {
   tank: TankState;
+  /** Player slot into World.scores (0 = P1, 1 = P2 in 2P). */
+  slot: number;
   posOf(): number;
   refs: PanelRefs;
   cache: PanelCache;
@@ -90,10 +116,12 @@ export function initHud(world: World): Hud {
   let ctx: CanvasRenderingContext2D | null = null;
   let panels: Panel[] = [];
 
+  // Must match drawTrackOutline's default margin — dots, pads and the start
+  // tick share the outline's fit so they land exactly on the stroked path.
   const MARGIN = 12;
   let minX = 0, maxX = 0, minZ = 0, maxZ = 0;
   let scale = 1;
-  let outlinePts: [number, number][] = [];
+  let minimapReady = false;
   let hudTrack = world.track;
 
   // --- Best-lap readout (spec: HUD shows current/best lap time) ---------------
@@ -116,18 +144,14 @@ export function initHud(world: World): Hud {
   }
 
   function recomputeMinimap(): void {
-    minX = Infinity; maxX = -Infinity; minZ = Infinity; maxZ = -Infinity;
-    for (const p of world.track.outline) {
-      minX = Math.min(minX, p.x);
-      maxX = Math.max(maxX, p.x);
-      minZ = Math.min(minZ, p.z);
-      maxZ = Math.max(maxZ, p.z);
-    }
-    scale = Math.min(
-      (minimap!.width - MARGIN * 2) / (maxX - minX),
-      (minimap!.height - MARGIN * 2) / (maxZ - minZ),
-    );
-    outlinePts = world.track.outline.map(toCanvas);
+    // Fit math comes from the shared outline renderer (title-attract-mode D7)
+    const fit = fitTrackOutline(world.track.outline, minimap!.width, MARGIN);
+    minX = fit.minX;
+    maxX = fit.maxX;
+    minZ = fit.minZ;
+    maxZ = fit.maxZ;
+    scale = fit.scale;
+    minimapReady = true;
     hudTrack = world.track;
     // Track switched on the title screen → pick up the new circuit's record
     storedBestLap = loadStoredBestLap(world.track.def.id);
@@ -191,43 +215,131 @@ export function initHud(world: World): Hud {
     ctx = minimap.getContext("2d")!;
   }
 
-  function mkPanel(tank: TankState, posOf: () => number, refs: PanelRefs): Panel {
+  function mkPanel(tank: TankState, slot: number, posOf: () => number, refs: PanelRefs): Panel {
     return {
       tank,
+      slot,
       posOf,
       refs,
       cache: {
         speed: -1, lap: "", pos: "", time: "", best: "",
         hpPct: -1, hpColor: "", power: null,
+        score: "", mult: "", comboPct: -1, comboTier: "", payoutAt: -1,
       },
     };
   }
 
-  /** Phase 13 compact panel inside one half of a .hud-half container. */
-  function buildCompactHalf(half: HTMLElement, accentClass: string, tag: string, tank: TankState, posOf: () => number): void {
-    const raceBlock = div(undefined, "hud-race");
-    const lap = div(undefined, `hud-lap ${accentClass}`);
-    const pos = div(undefined, `hud-pos ${accentClass}`);
-    const time = div(undefined, "hud-time");
-    const best = div(undefined, "hud-best");
-    raceBlock.append(lap, pos, time, best);
+  /**
+   * Score readout + combo indicator (skill-score 3.2), shared by the 1P root
+   * and each 2P half. Absolutely positioned atop the bottom-left health/power
+   * stack (CSS owns the geometry); per-half accent colors come from the
+   * .hud-half.left/.right scoped rules, so no builder parameter is needed.
+   * Values start at the neutral ×1 idle state the cached writer maintains.
+   */
+  function buildScoreBlock(parent: HTMLElement): Pick<PanelRefs, "score" | "combo" | "comboMult" | "comboFill"> {
+    const block = div(undefined, "hud-score");
+    const score = div(undefined, "hud-score-value");
+    score.textContent = `SCORE ${"0".repeat(SCORE_DIGITS)}`;
+    const combo = div(undefined, "hud-combo idle");
+    const comboMult = div(undefined, "hud-combo-mult");
+    comboMult.textContent = "×1";
+    const comboBar = div(undefined, "hud-combo-bar");
+    const comboFill = div(undefined, "hud-combo-fill");
+    comboBar.appendChild(comboFill);
+    combo.append(comboMult, comboBar);
+    block.append(score, combo);
+    parent.appendChild(block);
+    return { score, combo, comboMult, comboFill };
+  }
 
-    const speed = div(undefined, "hud-speed");
-    const power = div(undefined, "hud-power");
-    const healthBlock = div(undefined, "hud-health");
-    const healthBar = div(undefined, "hud-health-bar");
-    const healthFill = div(undefined, "hud-health-fill");
-    healthBar.appendChild(healthFill);
-    healthBlock.appendChild(healthBar);
+  /**
+   * Speed plaque (AAA-ui-overhaul 2.1, design D3): the classic speed readout
+   * element (id/class `hud-speed`, still the CSS positioning + touch/media
+   * hook) gains the chamfered plaque treatment and becomes the container for
+   * the per-frame value row plus a static "KM/H" caption row. The cached
+   * writer keeps writing textContent into a value node — only the unit text
+   * moved out of the per-frame string into that caption.
+   */
+  function buildSpeedPlaque(id: string | undefined): { plaque: HTMLDivElement; value: HTMLDivElement } {
+    const plaque = div(id, "hud-speed chamfer-plaque");
+    const value = div(undefined, "hud-speed-value");
+    const unit = div(undefined, "hud-speed-unit");
+    unit.textContent = "KM/H";
+    plaque.append(value, unit);
+    return { plaque, value };
+  }
+
+  /**
+   * Health block (2.2): same bar+fill structure as before, plus one decoration
+   * child — the pure-CSS segment overlay painted above the fill. The fill
+   * element the cached writer drives (inline width/background) is untouched,
+   * so the width transition and the low-HP color thresholds behave identically.
+   * 1P passes ids (classic Phase 2 CSS hooks); halves are class-only.
+   */
+  function buildHealthBlock(ids: boolean): { block: HTMLDivElement; fill: HTMLDivElement } {
+    const block = div(ids ? "hud-health" : undefined, "hud-health");
+    const bar = div(ids ? "hud-health-bar" : undefined, "hud-health-bar");
+    const fill = div(ids ? "hud-health-fill" : undefined, "hud-health-fill");
+    const notches = div(undefined, "hud-health-notches");
+    bar.append(fill, notches);
+    block.appendChild(bar);
+    return { block, fill };
+  }
+
+  /** Power-up slot (2.4): the existing slot element itself joins the panel
+   * system; the writer's armed class toggle drives the bright edge + glow. */
+  function buildPowerSlot(id: string | undefined): HTMLDivElement {
+    return div(id, "hud-power chamfer-plaque");
+  }
+
+  /**
+   * Race block (2.3): framed lap/pos/time/best rows. The chamfered backdrop is
+   * a decoration LAYER (position:absolute, inset 0) rather than a clip on the
+   * block itself — the lap/pos one-shot pulses scale past the panel edge and
+   * must not be cut off by an ancestor clip-path. The pos readout sits in its
+   * own ordinal plaque inside the block. Rows keep their classic 1P ids (plus
+   * the classes the 2P halves always had — which also lets the .flash/.pulse/
+   * .pop selectors reach the 1P rows at all).
+   */
+  function buildRaceBlock(
+    id: string | undefined,
+    accentClass: string,
+  ): Pick<PanelRefs, "lap" | "pos" | "time" | "best"> & { block: HTMLDivElement } {
+    const block = div(id, "hud-race");
+    const panel = div(undefined, "hud-race-panel chamfer-plaque");
+    block.appendChild(panel);
+    const lap = div(id ? "hud-lap" : undefined, `hud-lap ${accentClass}`.trim());
+    const posPlaque = div(undefined, "hud-pos-plaque chamfer-plaque");
+    const pos = div(id ? "hud-pos" : undefined, `hud-pos ${accentClass}`.trim());
+    posPlaque.appendChild(pos);
+    const time = div(id ? "hud-time" : undefined, "hud-time");
+    const best = div(id ? "hud-best" : undefined, "hud-best");
+    block.append(lap, posPlaque, time, best);
+    return { block, lap, pos, time, best };
+  }
+
+  /** Phase 13 compact panel inside one half of a .hud-half container. */
+  function buildCompactHalf(half: HTMLElement, accentClass: string, tag: string, slot: number, tank: TankState, posOf: () => number): void {
+    const race = buildRaceBlock(undefined, accentClass);
+    const speed = buildSpeedPlaque(undefined);
+    const power = buildPowerSlot(undefined);
+    const health = buildHealthBlock(false);
+
+    // Score block appends itself to the half (same absolute-positioning
+    // pattern as the other widgets — DOM order is irrelevant to placement).
+    const score = buildScoreBlock(half);
 
     const label = div(undefined, `hud-player-tag ${accentClass}`);
     label.textContent = tag;
 
-    half.append(label, power, healthBlock, speed, raceBlock);
+    half.append(label, power, health.block, speed.plaque, race.block);
     // Overlays are built inside THIS half, so P1/P2 transients stay independent.
-    const trans = buildTransients(half, raceBlock);
+    const trans = buildTransients(half, race.block);
     panels.push(
-      mkPanel(tank, posOf, { speed, lap, pos, time, best, healthFill, power, ...trans }),
+      mkPanel(tank, slot, posOf, {
+        speed: speed.value, lap: race.lap, pos: race.pos, time: race.time,
+        best: race.best, healthFill: health.fill, power, ...score, ...trans,
+      }),
     );
   }
 
@@ -237,36 +349,31 @@ export function initHud(world: World): Hud {
     panels = [];
 
     if (!twoPlayer) {
-      // Classic single-player layout (ids unchanged since Phase 2)
-      const speed = div("hud-speed");
-      root.appendChild(speed);
+      // Classic single-player layout (ids unchanged since Phase 2); the
+      // widgets themselves join the chamfered plaque system (group 2).
+      const speed = buildSpeedPlaque("hud-speed");
+      root.appendChild(speed.plaque);
 
-      const healthBlock = div("hud-health");
-      const healthBar = div("hud-health-bar");
-      const healthFill = div("hud-health-fill");
-      healthBar.appendChild(healthFill);
-      healthBlock.appendChild(healthBar);
-      root.appendChild(healthBlock);
+      const health = buildHealthBlock(true);
+      root.appendChild(health.block);
 
-      const power = div("hud-power");
+      const power = buildPowerSlot("hud-power");
       root.appendChild(power);
 
-      const raceBlock = div("hud-race");
-      const lap = div("hud-lap");
-      const pos = div("hud-pos");
-      const time = div("hud-time");
-      const best = div("hud-best");
-      raceBlock.append(lap, pos, time, best);
-      root.appendChild(raceBlock);
+      const score = buildScoreBlock(root);
+
+      const race = buildRaceBlock("hud-race", "");
+      root.appendChild(race.block);
 
       makeMinimap();
 
       // Overlays cover the whole #hud; the pops sit inside #hud-race. All are
       // absolutely positioned, so the classic layout geometry is untouched.
-      const trans = buildTransients(root, raceBlock);
+      const trans = buildTransients(root, race.block);
       panels.push(
-        mkPanel(world.player, () => world.playerPosition, {
-          speed, lap, pos, time, best, healthFill, power, ...trans,
+        mkPanel(world.player, 0, () => world.playerPosition, {
+          speed: speed.value, lap: race.lap, pos: race.pos, time: race.time,
+          best: race.best, healthFill: health.fill, power, ...score, ...trans,
         }),
       );
       return;
@@ -281,8 +388,8 @@ export function initHud(world: World): Hud {
     root.appendChild(left);
     root.appendChild(right);
 
-    buildCompactHalf(left, "accent-p1", "P1", world.player, () => world.playerPosition);
-    buildCompactHalf(right, "accent-p2", "P2", world.player2!, () => world.playerPosition2);
+    buildCompactHalf(left, "accent-p1", "P1", 0, world.player, () => world.playerPosition);
+    buildCompactHalf(right, "accent-p2", "P2", 1, world.player2!, () => world.playerPosition2);
 
     // ONE minimap, centered between the halves
     makeMinimap("centered");
@@ -297,7 +404,8 @@ export function initHud(world: World): Hud {
     const s = Math.abs(Math.round(t.velocity.length() * 3.6)); // fake km/h
     if (s !== c.speed) {
       c.speed = s;
-      p.refs.speed.textContent = `${s} km/h`;
+      // 2.1: digits only — the unit lives on the plaque's static KM/H caption
+      p.refs.speed.textContent = `${s}`;
     }
 
     const prog = world.racers.find((r) => r.tank === t)?.progress;
@@ -321,10 +429,18 @@ export function initHud(world: World): Hud {
       }
     }
 
-    const posText = `POS ${p.posOf()}/${world.tanks.length}`;
+    // 2.3: the POS readout is an ordinal plaque ("1ST".."4TH") whose medal
+    // colors come from a place-* class — same cached, change-only write path
+    // as before (onPositionChange still pulses this exact node on ▲/▼).
+    const pos = p.posOf();
+    const posText =
+      pos >= 1 && pos <= ORDINALS.length ? ORDINALS[pos - 1] : `${pos}TH`;
     if (posText !== c.pos) {
       c.pos = posText;
       p.refs.pos.textContent = posText;
+      const place = Math.min(Math.max(pos, 1), ORDINALS.length);
+      p.refs.pos.classList.remove("place-1", "place-2", "place-3", "place-4");
+      p.refs.pos.classList.add(`place-${place}`);
     }
 
     // Health bar: only touch the DOM when the integer % changes
@@ -351,6 +467,62 @@ export function initHud(world: World): Hud {
       c.power = powerText;
       p.refs.power.textContent = powerText;
       p.refs.power.style.opacity = powerText ? "1" : "0.35";
+      // 2.4: armed state lights the slot's bright edge + glow (CSS-only);
+      // same cached, change-only cadence as the text/opacity writes above.
+      p.refs.power.classList.toggle("armed", powerText !== "");
+    }
+
+    // Score readout + combo indicator (skill-score 3.2). One runtime per
+    // human slot (0 = P1, 1 = P2); the array is empty before the first race
+    // and AI tanks have no entry, so this panel simply keeps its last values.
+    const rt = world.scores[p.slot];
+    if (!rt) return;
+
+    const scoreText = `SCORE ${
+      String(Math.max(0, rt.state.score)).padStart(SCORE_DIGITS, "0")
+    }`;
+    if (scoreText !== c.score) {
+      c.score = scoreText;
+      p.refs.score.textContent = scoreText;
+    }
+
+    // Multiplier climbs in exact ×0.5 steps — show "×2", not "×2.0".
+    const m = rt.state.multiplier;
+    const multText = `×${m % 1 === 0 ? m.toFixed(0) : m.toFixed(1)}`;
+    if (multText !== c.mult) {
+      c.mult = multText;
+      p.refs.comboMult.textContent = multText;
+    }
+
+    // Combo window bar: remaining time as a left-anchored fill (transform
+    // only — no layout). Integer percent keeps writes change-only between
+    // frames; the 3s denominator is the score.ts combo window.
+    const pct = Math.round((rt.state.comboTimer / COMBO_WINDOW_S) * 100);
+    if (pct !== c.comboPct) {
+      c.comboPct = pct;
+      p.refs.comboFill.style.transform = `scaleX(${pct / 100})`;
+    }
+
+    // ×1 with no live window reads neutral (dimmed — same 0.35 idles as the
+    // power slot); ≥×2.5 tints the whole indicator gold at the top of the chain.
+    const tier = m <= 1 && rt.state.comboTimer <= 0
+      ? "idle"
+      : m >= COMBO_HOT_TIER
+      ? "hot"
+      : "live";
+    if (tier !== c.comboTier) {
+      c.comboTier = tier;
+      p.refs.combo.classList.toggle("idle", tier === "idle");
+      p.refs.combo.classList.toggle("hot", tier === "hot");
+    }
+
+    // Payout pop: `at` is the race-clock stamp game.ts mutates in place.
+    // Compares strictly newer so the per-race runtime rebuild (which
+    // restamps at -1) never replays the previous race's last pop.
+    if (rt.payout.at !== c.payoutAt) {
+      const fresh = rt.payout.at > c.payoutAt;
+      c.payoutAt = rt.payout.at;
+      if (fresh) replay(p.refs.score, "pop");
     }
   }
 
@@ -362,15 +534,9 @@ export function initHud(world: World): Hud {
     ctx.roundRect(0, 0, minimap.width, minimap.height, 8);
     ctx.fill();
 
-    // Track outline
-    ctx.strokeStyle = "rgba(255,255,255,0.85)";
-    ctx.lineWidth = 3;
-    ctx.lineJoin = "round";
-    ctx.beginPath();
-    ctx.moveTo(outlinePts[0][0], outlinePts[0][1]);
-    for (const [x, y] of outlinePts) ctx.lineTo(x, y);
-    ctx.closePath();
-    ctx.stroke();
+    // Track outline — the shared schematic renderer (D7); defaults reproduce
+    // this minimap's stroke exactly.
+    drawTrackOutline(ctx, world.track.outline, minimap.width);
 
     // Start line tick
     const [sx, sy] = toCanvas(world.track.points[0]);
@@ -406,7 +572,7 @@ export function initHud(world: World): Hud {
   function update() {
     // Track switched on the title screen → recompute minimap geometry once
     // (also covers the very first frames, before any recompute has run).
-    if (world.track !== hudTrack || outlinePts.length === 0) recomputeMinimap();
+    if (world.track !== hudTrack || !minimapReady) recomputeMinimap();
     // Best-lap readout value: the fastest lap completed by a HUMAN this race
     // (panels are exactly the human tanks; AI laps are never eligible for the
     // per-track records), falling back to the stored record between races.

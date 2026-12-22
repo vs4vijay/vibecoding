@@ -92,6 +92,11 @@ function noiseBurst(
 // One-shot SFX
 // ---------------------------------------------------------------------------
 
+/** Pitch ladder for the score blip, indexed by combo tier: multiplier ×1
+ * (ceil 1) → tier 0 … ×5 → tier 4. An A-major arpeggio across two octaves,
+ * so a climbing chain audibly rises tier by tier. */
+const SCORE_TIER_HZ = [440, 554.37, 659.25, 880, 1108.73] as const;
+
 export const sfx = {
   /** Cannon shot: quick descending square zap. */
   shot(): void {
@@ -128,6 +133,21 @@ export const sfx = {
     blip(523.25, 523.25, 0.12, "sine", 0.2);
     blip(784, 784, 0.2, "sine", 0.2, 0.11);
   },
+  /** Perfect-start launch sting: bright rising two-note zap (E5 → B5 sweeping
+   * up to E6) — a flourished answer to the "GO!" beep. Silent no-op until
+   * initAudio(), like every blip here. */
+  launch(): void {
+    blip(659.25, 659.25, 0.08, "square", 0.2);
+    blip(987.77, 1318.5, 0.22, "square", 0.22, 0.08);
+  },
+  /** Medal fanfare (reward-loop 5.3): short rising three-note sting — C5 →
+   * E5 → G5 sweeping up top — a bigger celebration answer to the lap chime.
+   * Silent no-op until initAudio(), like every blip here. */
+  medal(): void {
+    blip(523.25, 523.25, 0.12, "sine", 0.22);
+    blip(659.25, 659.25, 0.12, "sine", 0.22, 0.11);
+    blip(784, 1046.5, 0.3, "sine", 0.24, 0.22);
+  },
   /** Wrong-way warning: harsh descending square buzz + noise grit. */
   wrongWay(): void {
     blip(220, 185, 0.16, "square", 0.3);
@@ -144,6 +164,27 @@ export const sfx = {
     blip(660, 660, 0.07, "square", 0.16);
     blip(880, 880, 0.07, "square", 0.16, 0.08);
     blip(1175, 1175, 0.1, "square", 0.18, 0.16);
+  },
+  /**
+   * Score payout blip (skill-score 3.4). ONE voice for every payout kind —
+   * the combo multiplier is the pitch parameter, banded into tiers so a
+   * climbing chain rises audibly (×1 lowest → ×5 top tier). Drift ticks pay
+   * every 0.5s during a slide, so they deliberately do NOT stay silent (the
+   * drift chain deserves an audible cue) but reuse this same voice a fifth
+   * down, half as long and far quieter — a soft tick, not per-tick spam.
+   * Silent no-op until initAudio(), like every blip here.
+   */
+  score(multiplier: number, drift = false): void {
+    const tier = Math.min(
+      SCORE_TIER_HZ.length - 1,
+      Math.max(0, Math.ceil(multiplier) - 1),
+    );
+    const hz = SCORE_TIER_HZ[tier] * (drift ? 2 / 3 : 1);
+    if (drift) {
+      blip(hz, hz * 0.9, 0.05, "sine", 0.07);
+    } else {
+      blip(hz, hz * 1.25, 0.09, "square", 0.16);
+    }
   },
 };
 

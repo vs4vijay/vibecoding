@@ -1,10 +1,13 @@
 // src/ui/scenes/battle.ts — the integration scene: builds SlotConfig[] →
 // spawnMatch → router wiring → 60 Hz loop stepping stepWorld; events feed
-// audio + HUD flashes; Esc opens the Pause overlay (Resume/Remap/Quit) which
-// freezes stepping while mounted (spec §4); match end captures the final
-// state and navigates to Results.
+// audio + HUD flashes; Esc (or the touch pad's pause button) toggles the
+// Pause overlay — a kit-menu() overlay (RESUME/REMAP/MUTE/QUIT, design D6)
+// that freezes stepping while mounted and is escapable from every device
+// (battle-hud spec: the pause key again, gamepad confirm/defend, click);
+// match end captures the final state and navigates to Results.
 import { createLoop } from "../loop";
-import { el } from "../kit";
+import { el, padMenuNavigator, PLAYER_COLORS } from "../kit";
+import type { PadMenuNavigator } from "../kit";
 import { spawnMatch, stepWorld } from "../../sim/world";
 import type { SimContext } from "../../sim/world";
 import type { InputFrame, SimEvent, WorldState } from "../../sim/types";
@@ -14,10 +17,11 @@ import { systemSnapshot, type SnapshotProvider } from "../../input/gamepad";
 import { createRouter, type RoutedSource } from "../../input/router";
 import { createCompositeSource } from "../../input/composite";
 import { createRenderer } from "../../render/renderer";
-import type { Renderer } from "../../render/renderer";
+import type { HudView, Renderer } from "../../render/renderer";
 import type { Assets } from "../../render/types";
 import { loadAtlas } from "../../render/atlas";
 import { buildPauseOverlay, buildRemapOverlay } from "../overlays";
+import type { PauseOverlay } from "../overlays";
 import type { Scene, SceneCtx } from "../scene-manager";
 import { createTouchSource, hasTouch, type TouchSource } from "../../input/touch";
 import { mountTouchPad } from "../touchpad";
@@ -26,7 +30,9 @@ import { buildSlotConfigs, type MatchSetup } from "../flow";
 
 const TICK_MS = 1000 / 60;
 const MAX_CATCH_UP_MS = 250;
-const FLASH_TICKS = 10;
+/** Sim ticks a hit-flash overlay stays up after a landed hit (design D5,
+ * battle-hud spec). Exported so tests can pin the visible-flash window. */
+export const FLASH_TICKS = 10;
 
 interface FlashState {
   strength: number;
@@ -56,6 +62,11 @@ export function createBattleScene(
   let destroyTouchPad: (() => void) | null = null;
   let paused = false;
   let outcome: MatchOutcome | null = null;
+  /** Mounted pause overlay (design D6) — non-null exactly while the pause
+   * menu is on the overlay stack (remap swaps it out, so `paused` alone can't
+   * distinguish "pause open" from "remap open"). */
+  let pauseMenu: PauseOverlay | null = null;
+  let pausePads: PadMenuNavigator | null = null;
   const kills = new Array<number>(MAX_FIGHTERS).fill(0);
   const deaths = new Array<number>(MAX_FIGHTERS).fill(0);
   const flashes: FlashState[] = Array.from({ length: MAX_FIGHTERS }, () => ({ strength: 0, ticks: 0 }));
@@ -63,12 +74,14 @@ export function createBattleScene(
 
   // --- input wiring ---------------------------------------------------------
 
-  /** Keyboard per joined human slot (resolved keymaps incl. P3 fallback);
-   * gamepads by connection order; bots handled inside stepWorld. */
+  /** Keyboard per joined human slot, resolved from the shared boot mapper
+   * (design D3: persisted remaps drive gameplay; the mapper's effective maps
+   * already include the P3 fallback + overrides). Gamepads by connection
+   * order; bots handled inside stepWorld. */
   function wireSources(): void {
     if (setup === null) return;
     const humans = setup.humans.length > 0 ? [...setup.humans] : [0];
-    const keymaps = resolveKeymaps(humans);
+    const keymaps = ctxRef?.bindings.bindings() ?? resolveKeymaps(humans);
     padProviders.length = 0;
     const routed: RoutedSource[] = [];
     for (const [i, slot] of humans.entries()) {
@@ -92,28 +105,66 @@ export function createBattleScene(
   }
   // --- pause ----------------------------------------------------------------
 
+  /** Open the pause overlay, or — battle-hud spec — close it again when the
+   * pause control fires while pause is already open (Escape / the touch pad's
+   * pause button). No-op while the remap capture is open (unchanged: only its
+   * CLOSE item leaves that screen). */
   function togglePause(): void {
-    if (ctxRef === undefined || world === null || paused || world.over) return;
+    if (ctxRef === undefined || world === null || world.over) return;
+    if (pauseMenu !== null) {
+      closePause();
+      return;
+    }
+    if (paused) return; // remap capture open — Escape stays inert there
     paused = true;
-    ctxRef.sm.overlay(buildPauseOverlay({
-      onResume() {
-        ctxRef?.sm.closeOverlay();
-        paused = false;
-      },
+    pauseMenu = buildPauseOverlay({
+      audio: ctxRef.audio,
+      onResume: closePause,
       onRemap() {
-        ctxRef?.sm.closeOverlay(); // swap pause → remap on the overlay stack
+        // Swap pause → remap on the overlay stack (behavior unchanged).
+        detachPauseMenu();
+        ctxRef?.sm.closeOverlay();
         openRemap();
       },
       onQuit() {
+        detachPauseMenu();
         ctxRef?.sm.closeOverlay();
         teardown();
         ctxRef?.goto("title");
       },
-    }));
+      // Shared mapper's effective keymaps (design D3): remapped keys drive
+      // the pause menu exactly like every other scene's menu.
+      keymaps: ctxRef.bindings.bindings(),
+    });
+    ctxRef.sm.overlay(pauseMenu);
+    // Gamepad menu nav (D6): every connected pad drives the overlay's cursor;
+    // confirm activates (RESUME is selected by default), defend backs out.
+    pausePads = padMenuNavigator({
+      move: (delta) => pauseMenu?.cursor.move(delta),
+      confirm: () => pauseMenu?.cursor.activate(),
+      back: () => closePause(),
+    });
+  }
+
+  function closePause(): void {
+    if (pauseMenu === null) return;
+    detachPauseMenu();
+    ctxRef?.sm.closeOverlay();
+    paused = false;
+  }
+
+  /** Drop the overlay's listeners and the pad navigator without touching the
+   * stack (callers pop the overlay themselves). */
+  function detachPauseMenu(): void {
+    pauseMenu?.dispose();
+    pauseMenu = null;
+    pausePads = null;
   }
 
   function openRemap(): void {
     if (ctxRef === undefined) return;
+    // The shared mapper (design D3): binds mutate the live bindings gameplay
+    // reads and persist immediately — no throwaway mapper.
     ctxRef.sm.overlay(buildRemapOverlay({
     onClose() {
       // Pop the remap overlay first (it pushed itself onto the overlay stack),
@@ -122,7 +173,7 @@ export function createBattleScene(
       paused = false;
       togglePause();
     },
-    }));
+    }, ctxRef.bindings));
   }
 
   function attachEsc(): void {
@@ -152,6 +203,7 @@ export function createBattleScene(
       f.strength = 0;
       f.ticks = 0;
     }
+    detachPauseMenu();
     paused = false;
     outcome = null;
     destroyTouchPad?.();
@@ -236,8 +288,30 @@ export function createBattleScene(
     if (canvas === null) return;
     const g = canvas.getContext("2d");
     if (g === null) return;
+    // Display scaling (design D1): wipe the whole DPR-scaled backing store
+    // under the identity transform — a scaled clearRect could leave sub-pixel
+    // residue at odd s·dpr — then restore, which re-applies the fit transform
+    // pinned by main.ts's installCanvasFit, so the frame below keeps drawing
+    // in logical 960×540 coordinates.
+    g.save();
+    g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, canvas.width, canvas.height);
-    if (renderer !== null && assets !== null) renderer.draw(world, g, assets);
+    g.restore();
+    if (renderer !== null && assets !== null) renderer.draw(world, g, assets, hudView());
+  }
+
+  /**
+   * Read-only HUD view for the renderer (design D5/D6, battle-hud spec):
+   * player numbers/colors computed HERE from slot order — the UI layer owns
+   * the slot→player mapping, the sim carries no player numbers — plus the
+   * UI-tallied hit-flash state (sprite tint + nameplate blink while active).
+   */
+  function hudView(): HudView {
+    const players = new Map<number, { playerNo: number; color: string }>();
+    for (const slot of setup?.humans ?? []) {
+      players.set(slot, { playerNo: slot + 1, color: PLAYER_COLORS[slot] ?? "#FFF" });
+    }
+    return { players, flashes };
   }
 
   // --- scene contract -------------------------------------------------------
@@ -256,7 +330,13 @@ export function createBattleScene(
     exit() {
       teardown();
     },
-    update() {},
+    update(dtMs: number) {
+      // Pause overlay gamepad navigation (D6): the manager ticks only the
+      // active scene, and battle stays active under the overlay. Gameplay
+      // pads are routed inside tick(), which is frozen while paused — no
+      // double handling.
+      if (pauseMenu !== null) pausePads?.poll(dtMs);
+    },
   };
 
   function teardown(): void {
@@ -264,6 +344,7 @@ export function createBattleScene(
     loop = null;
     detachEsc?.();
     detachEsc = null;
+    detachPauseMenu();
     destroyTouchPad?.();
     destroyTouchPad = null;
     touch = null;

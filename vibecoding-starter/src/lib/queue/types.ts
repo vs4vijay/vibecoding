@@ -8,7 +8,10 @@ export interface JobOptions {
   runAt?: Date;
   maxAttempts?: number;
   priority?: number;
-  /** At most one unfinished job may hold a given key; enqueueing a duplicate throws. */
+  /**
+   * At most one unfinished job holds a given key. Enqueueing a duplicate returns the
+   * existing job instead of creating another, so callers can enqueue idempotently.
+   */
   jobKey?: string;
   queue?: string;
 }
@@ -53,7 +56,10 @@ export interface IQueue {
 
   countJobs(): Promise<Record<JobStatus, number>>;
 
-  /** Atomically lock the next runnable job for this worker, or return null when none is due. */
+  /**
+   * Atomically lock the next runnable job for this worker, or return null when none is due.
+   * A job whose worker died (its lock is older than the backend's lock timeout) counts as runnable.
+   */
   claimJob(workerId: string): Promise<Job | null>;
 
   completeJob(id: string): Promise<void>;
@@ -61,7 +67,10 @@ export interface IQueue {
   /** Record the error and either schedule a retry or mark the job failed once attempts run out. */
   failJob(id: string, error: string): Promise<void>;
 
-  deleteJob(id: string): Promise<void>;
+  /** Put a failed job back in the queue with a fresh attempt budget. Returns null unless the job exists and is failed. */
+  retryJob(id: string): Promise<Job | null>;
+
+  deleteJob(id: string): Promise<boolean>;
 
   /**
    * Call `onJob` whenever a job is enqueued so workers can skip the poll delay.
@@ -76,6 +85,10 @@ export type TaskHandler = (payload: JobPayload, job: Job) => Promise<void>;
 export type TaskRegistry = Record<string, TaskHandler>;
 
 export interface WorkerOptions {
+  /** Jobs run at once in this process. Default 5. */
   concurrency?: number;
+  /** Milliseconds between polls when no notification arrives. Default 1000. */
   pollInterval?: number;
+  /** Milliseconds stop() waits for running jobs before giving up on them. Default 30000. */
+  shutdownTimeout?: number;
 }

@@ -1,0 +1,31 @@
+{
+  "task": "7.3 offline / no-asset audit",
+  "date": "2026-10-03",
+  "build": "BASE_PATH=/vibecoding/tank-racer/ bun run build  (tsc + vite build, 128ms)",
+  "distListing": {
+    "files": [
+      "dist/assets/index-BCKM4sFo.js  (ASCII text, minified bundle)",
+      "dist/assets/index-BoT7OlC1.css (UTF-8 text, minified styles)",
+      "dist/index.html                (HTML text, subpath-aware asset URLs)",
+      "dist/favicon.svg               (pre-existing tracked public asset; text SVG)",
+      "dist/screenshot.png            (pre-existing tracked public asset; docs PNG, byte-identical to public/ copy at audit time)"
+    ],
+    "assertions": "cmp: dist/screenshot.png == public/screenshot.png, dist/favicon.svg == public/favicon.svg; zero @font-face and zero url() references in built CSS/HTML; NO font/image/binary files beyond the two pre-existing tracked public/ assets"
+  },
+  "offlineRenderPass": {
+    "server": "qa/aaa-ui-overhaul/group7/serve-dist-subpath.ts — strict Bun static server mapping /vibecoding/tank-racer/* -> dist/* (404 for everything else, no SPA fallback masking)",
+    "whyNotVitePreview": "vite preview serves dist at the server ROOT: the built /vibecoding/tank-racer/assets/* URLs fall through to its HTML fallback (module script loads index.html as text -> 404s/mime failure). README's Deploy section already notes 'serve dist/ under the same prefix when testing'; the Bun server reproduces the real GitHub Pages layout exactly.",
+    "networkOffline": "page.route('**/*') aborts every request not to http://localhost:7444",
+    "requests": [
+      "document  /vibecoding/tank-racer/ -> 200",
+      "script    /vibecoding/tank-racer/assets/index-BCKM4sFo.js -> 200",
+      "stylesheet /vibecoding/tank-racer/assets/index-BoT7OlC1.css -> 200",
+      "favicon   /vibecoding/tank-racer/favicon.svg -> 200 (pre-existing tracked asset)"
+    ],
+    "fontOrImageRequests": 0,
+    "failedRequests": 0,
+    "externalAttempts": 0,
+    "gameplay": "title -> Enter -> race reached; HUD live (lapText 'LAP 1/3', speed plaque + minimap visible); screenshots 73-offline-preview-title.png / 73-offline-preview-hud.png",
+    "verdict": "PASS"
+  }
+}

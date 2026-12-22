@@ -16,6 +16,18 @@ export class FakeElement {
   width = 0;
   height = 0;
 
+  /** Real-DOM alias so scene code can move nodes via parentElement. */
+  get parentElement(): FakeElement | null {
+    return this.parent;
+  }
+
+  /** 2d-context stub for portrait blits (drawImage is a no-op); non-2d
+   * types return null like a real canvas would. */
+  getContext(type: string): { drawImage: (...args: unknown[]) => void } | null {
+    if (type !== "2d") return null;
+    return { drawImage: () => {} };
+  }
+
   constructor(tagName = "div") {
     this.tagName = tagName.toUpperCase();
   }
@@ -69,6 +81,14 @@ export class FakeElement {
 
   append(...kids: FakeElement[]): void {
     for (const k of kids) this.appendChild(k);
+  }
+
+  /** Real-DOM semantics: swap the whole child list in one call (results
+   * standings repaint). Text nodes aren't modeled — elements only. */
+  replaceChildren(...kids: FakeElement[]): void {
+    for (const c of this.children) c.parent = null;
+    this.children = [];
+    this.append(...kids);
   }
 
   removeChild(child: FakeElement): FakeElement {

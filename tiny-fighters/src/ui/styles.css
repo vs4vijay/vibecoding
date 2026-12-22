@@ -1,0 +1,197 @@
+/* src/ui/styles.css — the whole DOM-overlay stylesheet (design D7).
+   Extracted from index.html's <style> block; palette literals are replaced
+   with the :root tokens below. kit.ts keeps TS string constants for canvas /
+   inline-style use — see the pairing comment there (a single source would
+   need getComputedStyle round-trips, not worth it for six literals). */
+
+/* --- design tokens (D7) -------------------------------------------------- */
+:root {
+  --gold: #FFD24A;        /* logo, selection/accent color, P1 */
+  --team-red: #E23B3B;    /* TEAM_COLORS.red in kit.ts */
+  --team-blue: #4A6FE3;   /* TEAM_COLORS.blue in kit.ts */
+  --p1: var(--gold);      /* PLAYER_COLORS[0] in kit.ts */
+  --p2: #7BD66F;          /* PLAYER_COLORS[1] in kit.ts */
+  --p3: #5AB4E8;          /* PLAYER_COLORS[2] in kit.ts */
+  --p4: #F28CB1;          /* PLAYER_COLORS[3] in kit.ts */
+  --bg-panel: #111;       /* card / menu-item surface */
+  --border: #666;         /* resting card + button border */
+  /* Overlay UI scale (D1): phases set this from JS; 1 == the original sizes. */
+  --ui-scale: 1;
+}
+
+/* Root font-size wiring: every #ui overlay rule below is rem-based, so the
+   whole overlay scales from this one variable (16px × 1 == the px values the
+   sheet originally used; --ui-scale defaults to 1). */
+html { font-size: calc(16px * var(--ui-scale, 1)); }
+
+html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+#stage { display: grid; place-items: center; height: 100%; }
+canvas { image-rendering: pixelated; outline: none; }
+#ui {
+  position: fixed; inset: 0; pointer-events: none;
+  font-family: "Courier New", monospace; color: #fff;
+}
+#ui > * { pointer-events: auto; }
+
+/* --- scenes ------------------------------------------------------- */
+.scene {
+  position: absolute; inset: 0; display: flex; flex-direction: column;
+  align-items: center; gap: 0.875rem;
+  background: rgba(0, 0, 0, 0.55);
+  /* Margin-auto centering (not justify-content:center) keeps the top of
+     overflowing content reachable on short mobile viewports. */
+  justify-content: flex-start; overflow-y: auto;
+}
+.scene > :first-child { margin-top: auto; }
+.scene > :last-child { margin-bottom: auto; }
+.title .logo { font-size: 4.5rem; letter-spacing: 0.75rem; color: var(--gold);
+  text-shadow: 0.25rem 0.25rem 0 #803C00; margin-bottom: 0.5rem; }
+.title-footer { align-items: center; margin-top: 1rem; }
+.panel-title { font-size: 1.875rem; letter-spacing: 0.375rem; margin-bottom: 1.125rem; color: #fff; }
+.hint { font-size: 0.8125rem; opacity: 0.75; margin-top: 1rem; }
+.seed { font-size: 0.9375rem; letter-spacing: 0.1875rem; color: #9AA0A6; margin-top: 0.625rem; }
+
+/* --- cards & menus -------------------------------------------------- */
+.card {
+  min-width: 17.5rem; min-height: 24px; padding: 0.875rem 1.75rem; text-align: center;
+  font-size: 1.25rem; letter-spacing: 0.1875rem; cursor: pointer;
+  border: 0.125rem solid var(--border); background: var(--bg-panel); user-select: none;
+}
+.card:hover, .card.selected { border-color: var(--gold); color: var(--gold); }
+/* Selected menu item (menu-navigation spec): stronger than color alone —
+   gold border + background tint; kit's menu() applies .selected from
+   construction, so a fresh screen never shows an unselected menu. */
+.card.selected {
+  background: rgba(255, 210, 74, 0.14);
+  box-shadow: inset 0 0 0 1px var(--gold);
+}
+
+/* --- mode select (match-setup-screens spec: cards explain themselves) ------ */
+.mode-card { display: flex; flex-direction: column; align-items: center; gap: 0.375rem; }
+.mode-label { font-size: 1.25rem; letter-spacing: 0.1875rem; }
+/* The selected card's one-line rules description (hidden on the rest). */
+.mode-desc { font-size: 0.8125rem; letter-spacing: 0.0625rem; opacity: 0.85; }
+
+/* --- stage select: preview strips + seed chip ------------------------------- */
+.stage-card { display: flex; flex-direction: column; align-items: center; gap: 0.5rem; }
+/* Palette strip sampled from the stage's bg-atlas layer frames (no new art). */
+.stage-preview { display: flex; width: 14rem; height: 2rem;
+  border: 0.125rem solid var(--border); }
+.stage-card.selected .stage-preview { border-color: var(--gold); }
+.stage-swatch { flex: 1 1 0; }
+.stage-label { font-size: 1.25rem; letter-spacing: 0.1875rem; }
+.seed-chip { letter-spacing: 0.1875rem; }
+
+/* --- character select ----------------------------------------------- */
+.char-grid { display: grid; grid-template-columns: repeat(3, 8.75rem); gap: 0.625rem; }
+.char-cell {
+  position: relative; height: 6rem; border: 0.125rem solid #555; background: #101010;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 0.25rem; padding: 0.25rem;
+  font-size: 0.75rem; text-align: center; word-break: break-all;
+}
+.char-cell.picked { border-color: #fff; box-shadow: inset 0 0 0 1px #888; }
+/* Portraits (D4): blitted once from the preloaded fighters atlas; the
+   global `canvas { image-rendering: pixelated }` rule keeps 48px frames
+   crisp at this display size. §4 art-failure policy: magenta box. */
+.portrait { width: 3.5rem; height: 3.5rem; }
+.char-cell.portrait-fallback { background: #FF00FF; }
+.char-name { font-size: 0.625rem; letter-spacing: 0.0625rem; opacity: 0.85; }
+/* One mark per joined owner — duplicate picks show every owner's color+number. */
+.cell-marks {
+  display: flex; flex-wrap: wrap; gap: 0.25rem; justify-content: center;
+  min-height: 0.875rem;
+}
+.owner-mark {
+  font-size: 0.625rem; line-height: 1; padding: 0.0625rem 0.25rem;
+  border: 0.0625rem solid currentColor;
+}
+/* Per-player grid cursor (D4): colored border + P# tag overlaying the cell
+   the player currently points at; pointer-events stay with the cell. */
+.player-cursor {
+  position: absolute; top: -0.625rem; z-index: 2;
+  font-size: 0.625rem; line-height: 1; padding: 0.0625rem 0.3125rem;
+  border: 0.125rem solid; background: #000; pointer-events: none;
+  user-select: none;
+}
+/* No-humans gate (match-setup-screens spec): join guidance in accent color. */
+.join-gate { color: var(--gold); opacity: 1; }
+.chips { display: flex; gap: 0.75rem; min-height: 1.625rem; }
+.chip {
+  display: inline-block; padding: 0.1875rem 0.625rem; font-size: 0.75rem;
+  border: 0.125rem solid #fff; background: #000;
+}
+
+/* --- results (results-presentation spec) ------------------------------- */
+/* Outcome banner: inline color comes from TEAM_COLORS (kit.ts pairing
+   comment; DRAW paints #fff) — the shadow keeps it distinct over any stage. */
+.banner {
+  font-size: 2.75rem; letter-spacing: 0.5rem; text-align: center;
+  text-shadow: 0.1875rem 0.1875rem 0 #000;
+}
+.standings {
+  display: flex; flex-direction: column; gap: 0.375rem;
+  width: min(26rem, 92vw);
+}
+/* One row per fighter; inline color is PLAYER_COLORS for the four human
+   slots (team color beyond them) and `border: currentColor` carries that
+   color onto the frame. Non-interactive: no tap-target floor needed. */
+.kd-row {
+  display: flex; justify-content: space-between; gap: 1rem;
+  padding: 0.3125rem 0.75rem; font-size: 1rem; letter-spacing: 0.125rem;
+  border: 0.125rem solid currentColor; background: var(--bg-panel);
+}
+
+/* --- overlays (pause / remap) ---------------------------------------- */
+.overlay {
+  position: absolute; inset: 0; pointer-events: auto;
+  display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 0.75rem; background: rgba(0, 0, 0, 0.82);
+}
+.menu-row { display: flex; gap: 0.625rem; flex-wrap: wrap; justify-content: center; }
+.title-menu { flex-direction: column; align-items: center; gap: 0.625rem; margin-top: 0.5rem; }
+.title-item { min-width: 15rem; }
+.controls-table { display: flex; flex-direction: column; gap: 0.5rem; max-width: 45rem; }
+.controls-row { display: flex; gap: 1rem; font-size: 0.875rem; }
+.controls-player { min-width: 2.25rem; color: var(--gold); }
+.controls-binds { opacity: 0.85; word-break: break-word; }
+/* Per-entry binding chips (custom-bindings spec): entries whose effective
+   key differs from the factory table carry .customized + a visible mark. */
+.bind + .bind::before { content: " · "; }
+.bind.customized { color: var(--gold); opacity: 1; }
+.customized-mark {
+  margin-left: 0.375rem; font-size: 0.625rem; letter-spacing: 0.0625rem;
+  border-color: var(--gold); color: var(--gold); opacity: 1;
+}
+.remap .card.action { min-width: 7.5rem; font-size: 0.875rem; }
+.remap .hint { max-width: 70ch; text-align: center; }
+
+/* --- tap targets (menu-navigation spec) --------------------------------
+   Interactive items never shrink below 24 logical px regardless of
+   --ui-scale; new interactive components must keep this floor. */
+.card.action, .tbtn { min-width: 24px; min-height: 24px; }
+
+/* --- touch gamepad (mounted only on touch devices) ------------------------ */
+.touchpad {
+  position: fixed; left: 0.75rem; right: 0.75rem; bottom: 0.875rem;
+  display: flex; justify-content: space-between; align-items: flex-end;
+  pointer-events: none; z-index: 30;
+}
+.tcluster { display: flex; gap: 0.625rem; align-items: flex-end; }
+.dstick { display: grid; grid-template-columns: repeat(3, 3.5rem); grid-template-rows: repeat(2, 3.5rem); gap: 0.375rem; }
+.d-left { grid-column: 1; grid-row: 2; }
+.d-right { grid-column: 3; grid-row: 2; }
+.d-up { grid-column: 2; grid-row: 1; }
+.d-down { grid-column: 2; grid-row: 2; }
+.tbtn {
+  pointer-events: auto; user-select: none; -webkit-user-select: none;
+  touch-action: none; display: flex; align-items: center; justify-content: center;
+  width: 3.5rem; height: 3.5rem; border-radius: 0.75rem;
+  border: 0.125rem solid var(--border); background: rgba(17, 17, 17, .55);
+  color: #fff; font-size: 1.25rem;
+}
+.tbtn.a, .tbtn.j, .tbtn.d { border-radius: 50%; border-color: var(--gold); color: var(--gold); }
+.pausebtn {
+  position: fixed; top: 0.625rem; right: 0.625rem; width: 2.75rem; height: 2.75rem;
+  border-radius: 0.625rem; font-size: 0.9375rem; z-index: 30;
+}

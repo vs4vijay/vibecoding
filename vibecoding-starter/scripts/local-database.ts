@@ -1,11 +1,11 @@
 import { connect } from 'node:net';
-import { PGlite } from '@electric-sql/pglite';
+import { PGlite, type Transaction } from '@electric-sql/pglite';
+import { closePool } from '../src/lib/db';
+import { migrate, type MigrationDatabase, type Querier } from '../src/lib/migrate';
 import { startWireServer } from './pglite-wire-server';
-import { getPool } from '../src/lib/db';
-import { schemaSql } from '../src/lib/schema';
 
 export const host = process.env.PGLITE_HOST || '127.0.0.1';
-export const port = Number(process.env.PGLITE_PORT || 5433);
+export const port = Number(process.env.PGLITE_PORT || 5440);
 export const localDatabaseUrl = `postgresql://postgres@${host}:${port}/postgres`;
 
 export function isPortOpen(): Promise<boolean> {
@@ -16,11 +16,28 @@ export function isPortOpen(): Promise<boolean> {
   });
 }
 
+/** Adapt a PGlite instance (or one of its transactions) to the migration runner. */
+function pgliteQuerier(db: Pick<PGlite | Transaction, 'query' | 'exec'>): Querier {
+  return {
+    async query(sql, params = []) {
+      if (params.length > 0) return (await db.query(sql, params)).rows as never[];
+      const results = await db.exec(sql); // several statements; rows of the last one
+      return (results.at(-1)?.rows ?? []) as never[];
+    },
+  };
+}
+
+export function pgliteDatabase(db: PGlite): MigrationDatabase {
+  return {
+    ...pgliteQuerier(db),
+    transaction: (fn) => db.transaction((tx) => fn(pgliteQuerier(tx))),
+  };
+}
+
 /**
- * Open the PGlite data directory, apply the schema, and serve it over the
- * Postgres wire protocol to any number of clients. Only one process may own
- * the data directory at a time.
- * Returns a function that stops the server.
+ * Open the PGlite data directory, apply pending migrations, and serve it over the
+ * Postgres wire protocol to any number of clients. Only one process may own the
+ * data directory at a time. Returns a function that stops the server.
  */
 export async function startLocalDatabase(): Promise<() => Promise<void>> {
   if (process.env.NODE_ENV === 'production') {
@@ -33,7 +50,17 @@ export async function startLocalDatabase(): Promise<() => Promise<void>> {
   }
 
   const db = await PGlite.create(process.env.PGLITE_DATA_DIR || './dev.db');
-  await db.exec(schemaSql);
+  try {
+    // Production servers run in UTC. Left alone, PGlite approximates the host zone
+    // (IST becomes Etc/GMT-5) and anything that is not TIMESTAMPTZ drifts.
+    await db.exec(`SET TIME ZONE 'UTC'`);
+    for (const name of await migrate(pgliteDatabase(db))) {
+      console.log(`Applied migration ${name}`);
+    }
+  } catch (error) {
+    await db.close();
+    throw error;
+  }
 
   // Not @electric-sql/pglite-socket: see pglite-wire-server.ts for why.
   const server = await startWireServer({ db, host, port });
@@ -59,7 +86,7 @@ export async function withDatabase(run: () => Promise<void>): Promise<void> {
   try {
     await run();
   } finally {
-    await getPool().end();
+    await closePool();
     await stop?.();
   }
 }

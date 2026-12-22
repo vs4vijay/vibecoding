@@ -64,11 +64,13 @@ export interface Weapons {
   reset(world: World): void;
 }
 
-/** Optional audio/juice callbacks wired up by game.ts (Phase 5). */
+/** Optional audio/juice/score callbacks wired up by game.ts (Phase 5). */
 export interface WeaponsHooks {
   onShot?(shooter: TankState): void;
-  onHit?(target: TankState): void;
-  onWreck?(target: TankState): void;
+  /** `shooter` = tank whose shell connected (shells never hit their owner). */
+  onHit?(target: TankState, shooter: TankState): void;
+  /** `shooter` = tank whose shell reduced the target to 0 hp. */
+  onWreck?(target: TankState, shooter: TankState): void;
 }
 
 export function createWeapons(scene: THREE.Scene, hooks: WeaponsHooks = {}): Weapons {
@@ -128,7 +130,7 @@ export function createWeapons(scene: THREE.Scene, hooks: WeaponsHooks = {}): Wea
   }
 
   /** Apply damage / spin-out / shield absorption to a hit tank. */
-  function applyHit(target: TankState): void {
+  function applyHit(target: TankState, shooter: TankState): void {
     if (target.invulnTimer > 0 || target.wreckTimer > 0) return;
     if (target.shield) {
       target.shield = false; // bubble absorbs the shell (bubble visual synced in powerups.ts)
@@ -141,7 +143,7 @@ export function createWeapons(scene: THREE.Scene, hooks: WeaponsHooks = {}): Wea
       target.hp = 0;
       target.wreckTimer = WRECK_DURATION;
       target.tripleShots = 0;
-      hooks.onWreck?.(target);
+      hooks.onWreck?.(target, shooter);
     }
   }
 
@@ -234,8 +236,8 @@ export function createWeapons(scene: THREE.Scene, hooks: WeaponsHooks = {}): Wea
           const dx = tank.position.x - shell.mesh.position.x;
           const dz = tank.position.z - shell.mesh.position.z;
           if (dx * dx + dz * dz <= HIT_RADIUS_SQ) {
-            applyHit(tank);
-            hooks.onHit?.(tank);
+            applyHit(tank, shell.owner);
+            hooks.onHit?.(tank, shell.owner);
             dead = true;
             break;
           }
