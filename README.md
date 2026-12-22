@@ -399,7 +399,6 @@ single combined workflow (`.github/workflows/games-pages-deploy.yml`).
 | **Metro Dash** | [vs4vijay.github.io/vibecoding/metro-dash](https://vs4vijay.github.io/vibecoding/metro-dash/) | [`metro-dash/`](./metro-dash) | JavaScript ES modules, three.js r172 vendored (importmap, no build step) · optional Elysia leaderboard API · full UI/UX pass |
 | **Midtown Blitz** | [vs4vijay.github.io/vibecoding/midtown-blitz](https://vs4vijay.github.io/vibecoding/midtown-blitz/) | [`midtown-blitz/`](./midtown-blitz) | JavaScript, Vite 6, three.js r171, WebAudio synthesis |
 | **A Wild Bug** | [vs4vijay.github.io/vibecoding/a-wild-bug](https://vs4vijay.github.io/vibecoding/a-wild-bug/) | [`a-wild-bug/`](./a-wild-bug) | TypeScript, Vite 6, three.js, WebAudio synthesis |
-| **CS16 Web** | [vs4vijay.github.io/vibecoding/cs16-web](https://vs4vijay.github.io/vibecoding/cs16-web/) | [`cs16-web/`](./cs16-web) | TypeScript, Vite, Xash3D-FWGS WASM (bring your own CS 1.6 data; OPFS + service-worker cache; WebRTC network play) |
 | **Dustline** | local server — `cd dustline && bun run dev` ([quickstart](./dustline#readme)) | [`dustline/`](./dustline) | TypeScript, Vite, three.js · Bun + Hono + WebSocket |
 
 Dustline is the exception to the Pages flow: it needs its own WebSocket game

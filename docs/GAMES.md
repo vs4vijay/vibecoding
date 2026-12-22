@@ -24,7 +24,6 @@ without breaking the others.
 | Metro Dash | <https://vs4vijay.github.io/vibecoding/metro-dash/> | [`metro-dash/`](../metro-dash) | JavaScript ES modules · three.js r172 vendored (importmap, no build step) · optional Elysia leaderboard API | bun `.qa` suites (482 checks) + acceptance walk + `?freeze` captures |
 | Midtown Blitz | <https://vs4vijay.github.io/vibecoding/midtown-blitz/> | [`midtown-blitz/`](../midtown-blitz) | JavaScript, Vite 6, three.js r171, WebAudio synthesis | 21 plain-node harnesses (`scripts/*-test.mjs`) |
 | A Wild Bug | <https://vs4vijay.github.io/vibecoding/a-wild-bug/> | [`a-wild-bug/`](../a-wild-bug) | TS strict · Vite 6 · three.js · WebAudio synthesis | Playwright probe suite (`tools/probe-ui.mjs`, 35 sections) + pinned capture harness |
-| CS16 Web | <https://vs4vijay.github.io/vibecoding/cs16-web/> | [`cs16-web/`](../cs16-web) | TS strict · Vite · Xash3D-FWGS WASM (sha256-pinned, fetched at build) · OPFS + precache SW · WebRTC | bun test (pure logic) + playwright-cli engine probe |
 
 **In development** (not deployed yet; check each folder's README/AGENTS.md for
 status): none — [`dustline/`](../dustline) below is the server-backed
